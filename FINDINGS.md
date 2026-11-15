@@ -1356,7 +1356,7 @@ change. Full report: [docs/firmware-diff-1.8.1-to-1.10.0.md](docs/firmware-diff-
 
 ### The second and third units, and what a flash really keeps
 
-2026-09-08, Lewis: "can we update the other 2 kvm's now?" Both were up on
+2026-09-08, Lewis: "Can we update the other 2 KVMs now?" Both were up on
 `rmq1-1.8.1-beta1-5-g0549ea7d65` (UI: "V1.9.1 release1"), hardware
 identical to `.15` (model `rm10`, LT6911C-class bridge at `1-002b`, same
 bus layout; only serials and MACs differ). Their kvmd auth was on and the
@@ -1451,7 +1451,7 @@ PR lands upstream, that entry is the one to use for the KVMs.
 
 ### Memory: one real growth, in the OCR path, fixed; nothing else moves
 
-Lewis, 2026-09-08: "can you do a check for memory leaks?" Two instruments:
+Lewis, 2026-09-08: "Can you do a check for memory leaks?" Two instruments:
 the three units at different uptimes, and `tools/memcheck.sh <ip> [rounds]`,
 which drives the paths this repo touches (VNC sessions on both picture
 paths, snapshot polling, OCR region reads, live bitrate flips) and samples
@@ -1557,7 +1557,7 @@ The attached host is a Windows 11 workstation whose **secondary** monitor feeds
 runs at 2560×1440, 60 captured fps; `:8888/streamer/snapshot` returns a 138 KB
 JPEG of the desktop — the classic UI has its picture; janus attaches to the
 h264 memsink; `gl_kvm_gui` and janus stay up; load ~9.3. **Default since
-2026-09-01** (Lewis: "leave streamer.forever: true as the default"):
+2026-09-01** (Lewis: "Leave streamer.forever: true as the default."):
 `override.yaml.example` carries it inside the `kvmd:` block, the bake asserts
 it is in the baked file, and `.15` was re-provisioned from the example.
 
@@ -1846,7 +1846,7 @@ Lewis offered an 8K-capable monitor for tests. Measured instead of assumed:
   (min: 5000, max: 25000)`); the static desktop then carried 2.5 Mbit/s.
   A UI quality preset still overrides it for that session.
 
-  **Under real motion** (Lewis: "just play a nat geo YouTube video" — a
+  **Under real motion** (Lewis: "Just play a Nat Geo YouTube video." — a
   National Geographic full episode, muted, fullscreen on the captured
   display), sink bitrate over 6 s samples:
 
