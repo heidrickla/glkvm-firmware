@@ -388,6 +388,71 @@ else
     skip "no python - ocr-fetch.py --selftest NOT run"
 fi
 
+# ---------------------------------------------------------------- nginx HTTP/2
+head_ "[5c] nginx-h2-off.sh keeps HTTP/2 off until nginx has the CVE-2026-123007 fix"
+H2="$HERE/nginx-h2-off.sh"
+NV=0
+for _case in 1.31.2:1 1.31.8:1 1.30.6:1 1.28.3:1 1.9.5:1 1.31.9:0 1.31.10:0 1.30.7:0 1.32.0:0 2.0.0:0; do
+    NV=$((NV + 1))
+    _v="${_case%%:*}"; _want="${_case##*:}"
+    sh "$H2" --fixed "$_v"; _got=$?
+    [ "$_got" = "$_want" ] && pass "--fixed $_v exits $_got" || fail "--fixed $_v exits $_got, want $_want"
+done
+floor "version cases" "$NV" 10
+sh "$H2" --fixed 1.31 >/dev/null 2>&1; _got=$?
+[ "$_got" = 2 ] && pass "--fixed refuses a version with no patch number" || fail "--fixed 1.31 exits $_got, want 2"
+
+# The shapes GL.iNet's configs use (1.10.0: `http2 on;` per server) and the
+# pre-1.25 `listen ... http2` flag, plus lines that must stay as they are.
+cat > "$TMPD/h2.conf" <<'EOF'
+server {
+		listen 443 ssl;
+		http2 on;
+		listen [::]:8888 ssl http2 default_server;
+		listen 80 http2;
+		# http2 on; stays a comment
+		http2_max_concurrent_streams 64;
+}
+EOF
+cp "$TMPD/h2.conf" "$TMPD/h2.fixed.conf"
+_out=$(sh "$H2" 1.31.2 "$TMPD/h2.conf" 2>&1) && pass "vulnerable 1.31.2: exit 0" || { fail "vulnerable 1.31.2: nonzero exit"; printf '%s\n' "$_out" | sed 's/^/          /'; }
+grep -qE '^[[:space:]]*http2 off;$' "$TMPD/h2.conf" && pass "http2 on; became http2 off;" || fail "no http2 off; line"
+grep -qE '^[[:space:]]*listen \[::\]:8888 ssl default_server;$' "$TMPD/h2.conf" && pass "listen ... http2 flag dropped, other flags kept" || fail "8888 listen line not rewritten as expected: $(grep 8888 "$TMPD/h2.conf")"
+grep -qE '^[[:space:]]*listen 80;$' "$TMPD/h2.conf" && pass "listen 80 http2; became listen 80;" || fail "listen 80 line not rewritten: $(grep 'listen 80' "$TMPD/h2.conf")"
+grep -qE '^[[:space:]]*# http2 on; stays a comment$' "$TMPD/h2.conf" && pass "comment untouched" || fail "comment was rewritten"
+grep -qE '^[[:space:]]*http2_max_concurrent_streams 64;$' "$TMPD/h2.conf" && pass "http2_* directives untouched" || fail "http2_max_concurrent_streams was rewritten"
+_b1=$(tr -cd '{}' < "$TMPD/h2.fixed.conf"); _b2=$(tr -cd '{}' < "$TMPD/h2.conf")
+[ "$_b1" = "$_b2" ] && pass "braces unchanged" || fail "braces changed"
+sh "$H2" 1.31.9 "$TMPD/h2.fixed.conf" >/dev/null 2>&1 || fail "fixed 1.31.9: nonzero exit"
+grep -qE '^[[:space:]]*http2 on;$' "$TMPD/h2.fixed.conf" && pass "fixed 1.31.9: config left with http2 on" || fail "fixed 1.31.9 changed the config"
+sh "$H2" 1.31.2 "$TMPD/missing.conf" >/dev/null 2>&1 && fail "a missing config exits 0" || pass "a missing config exits nonzero"
+# A rewrite that cannot happen (sed -i cannot write in a read-only directory)
+# must be caught by the after-check, never reported as done.
+# Root ignores the directory's mode, so as root the run drops to nobody.
+# The script is copied beside it so the unprivileged user can read it wherever
+# the repo copy lives.
+mkdir -p "$TMPD/ro"; cp "$TMPD/h2.fixed.conf" "$TMPD/ro/h2.conf"; cp "$H2" "$TMPD/h2-off.sh"
+chmod 644 "$TMPD/ro/h2.conf" "$TMPD/h2-off.sh"; chmod 555 "$TMPD/ro"; chmod 711 "$TMPD"
+if [ "$(id -u)" != 0 ]; then
+    _asuser=""
+elif command -v setpriv >/dev/null 2>&1; then
+    _asuser="setpriv --reuid=65534 --regid=65534 --clear-groups"
+else
+    _asuser="none"
+fi
+if [ "$_asuser" = "none" ]; then
+    skip "running as root with no setpriv - the after-check is NOT exercised"
+elif ! $_asuser sh -c "[ -r '$TMPD/h2-off.sh' ] && [ -r '$TMPD/ro/h2.conf' ]" 2>/dev/null; then
+    skip "the unprivileged user cannot read the script or the config - the after-check is NOT exercised"
+elif $_asuser sh "$TMPD/h2-off.sh" 1.31.2 "$TMPD/ro/h2.conf" >/dev/null 2>&1; then
+    fail "a config still switching HTTP/2 on after the rewrite exits 0"
+else
+    grep -qE '^[[:space:]]*http2 on;$' "$TMPD/ro/h2.conf" \
+        && pass "a config still switching HTTP/2 on after the rewrite exits nonzero" \
+        || fail "the read-only config was rewritten anyway; the after-check was not what failed"
+fi
+chmod 700 "$TMPD"; chmod 755 "$TMPD/ro"
+
 # ---------------------------------------------------------------- firmware
 head_ "[6] firmware packer"
 # Glob + case rather than `ls | grep` (SC2010): parsing ls breaks on unusual
@@ -421,6 +486,22 @@ else
             code=$(curl -sk --max-time 12 -o /dev/null -w '%{http_code}' "${spec#*:}" 2>/dev/null || echo 000)
             [ "$code" = "200" ] && pass "${spec%%:*} HTTP $code" || fail "${spec%%:*} HTTP $code"
         done
+        # CVE-2026-123007: while the unit's nginx predates the fix, no port
+        # may negotiate HTTP/2 (curl offers h2 by ALPN and reports what it got).
+        _nv=$(ssh -n -i "$ROOT/.ssh-glkvm/id_ed25519" -o IdentitiesOnly=yes -o BatchMode=yes \
+                  -o ConnectTimeout=8 "root@$DEVICE" 'nginx -v 2>&1' 2>/dev/null | sed -n 's|.*nginx/\([0-9.]*\).*|\1|p')
+        if [ -z "$_nv" ]; then
+            fail "could not read the nginx version on $DEVICE"
+        elif sh "$HERE/nginx-h2-off.sh" --fixed "$_nv"; then
+            pass "nginx $_nv has the CVE-2026-123007 fix; HTTP/2 allowed"
+        else
+            for _p in 443 8888; do
+                _pv=$(curl -sk --http2 --max-time 12 -o /dev/null -w '%{http_version}' "https://$DEVICE:$_p/" 2>/dev/null || echo 0)
+                [ "$_pv" = "1.1" ] && pass "nginx $_nv (vulnerable): :$_p negotiates HTTP/1.1" \
+                    || fail "nginx $_nv (vulnerable): :$_p negotiates HTTP/$_pv - run provision.sh"
+            done
+        fi
+
         if "$HERE/drift.sh" "$DEVICE" >/tmp/.st_drift 2>&1; then
             pass "drift.sh reports no drift"
         else

@@ -125,6 +125,20 @@ expect_fail "ocr-fetch.py stops checking Packages.gz against Release" \
 expect_fail "ocr-fetch.py stops checking .deb hashes" \
     sed -i 's/^    check_sha256(data, want, name)$/    pass/' "$WORK/tools/ocr-fetch.py"
 
+# CVE-2026-123007: HTTP/2 stays off while nginx predates the fix.
+expect_fail "nginx-h2-off.sh calls 1.31.8 fixed" \
+    sed -i 's/"$_pat" -ge 9/"$_pat" -ge 8/' "$WORK/tools/nginx-h2-off.sh"
+expect_fail "nginx-h2-off.sh forgets the 1.30.7 fix" \
+    sed -i '/"$_min" -eq 30/d' "$WORK/tools/nginx-h2-off.sh"
+expect_fail "nginx-h2-off.sh leaves http2 on" \
+    sed -i "s|http2 off;/'|http2 on;/'|" "$WORK/tools/nginx-h2-off.sh"
+expect_fail "nginx-h2-off.sh keeps the listen ... http2 flag" \
+    sed -i '/^        -e .\/\^\[\[:space:\]\]\*listen/d' "$WORK/tools/nginx-h2-off.sh"
+expect_fail "nginx-h2-off.sh stops checking what is left on" \
+    sed -i 's/if left=$(h2_on "$conf"); then/if false; then/' "$WORK/tools/nginx-h2-off.sh"
+expect_fail "nginx-h2-off.sh accepts an unreadable version" \
+    sed -i 's/return 2 ;;/:;;/' "$WORK/tools/nginx-h2-off.sh"
+
 # A commit with a Co-Authored-By trailer must be refused. The copy has no
 # .git, so point selftest at a throwaway repo holding one such commit.
 inject_trailer_commit() {

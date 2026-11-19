@@ -90,6 +90,28 @@ else
         && ok "enabled" || die "8888 still not live after enable_classic_ui.sh"
 fi
 
+# HTTP/2 stays off while the unit's nginx predates the CVE-2026-123007 fix
+# (Lewis, 2026-11-19). nginx-h2-off.sh leaves a fixed nginx alone. The live
+# config is nginx-kvmd.conf as is; the .mako is changed too so nothing that
+# renders it brings HTTP/2 back.
+NGX_VER=$($SSH 'nginx -v 2>&1' | sed -n 's|.*nginx/\([0-9][0-9.]*\).*|\1|p')
+[ -n "$NGX_VER" ] || die "could not read the nginx version"
+if sh "$HERE/nginx-h2-off.sh" --fixed "$NGX_VER"; then
+    ok "nginx $NGX_VER has the CVE-2026-123007 fix; HTTP/2 left as configured"
+else
+    $SSH 'for f in /etc/kvmd/nginx-kvmd.conf /etc/kvmd/nginx/nginx.conf.mako; do [ -f "$f.pre-h2off" ] || cp -p "$f" "$f.pre-h2off"; done' \
+        || die "could not keep the pre-change nginx configs"
+    $SSH "sh -s -- $NGX_VER /etc/kvmd/nginx-kvmd.conf /etc/kvmd/nginx/nginx.conf.mako" < "$HERE/nginx-h2-off.sh" \
+        || die "nginx-h2-off.sh left HTTP/2 on"
+    if $SSH '/usr/sbin/nginx -t -p /etc/kvmd/nginx -c /etc/kvmd/nginx-kvmd.conf -g "pid /run/kvmd/nginx.pid; user root;"' >/dev/null 2>&1; then
+        $SSH 'kill -HUP "$(cat /run/kvmd/nginx.pid)"' || die "nginx did not take the reload signal"
+        ok "nginx $NGX_VER (vulnerable): HTTP/2 off, reloaded; pre-change configs kept as *.pre-h2off"
+    else
+        $SSH 'for f in /etc/kvmd/nginx-kvmd.conf /etc/kvmd/nginx/nginx.conf.mako; do cp -p "$f.pre-h2off" "$f"; done'
+        die "nginx -t failed after the HTTP/2 edit; configs restored"
+    fi
+fi
+
 # ---------------------------------------------------------------- 2. override
 echo
 echo "[2/5] /etc/kvmd/override.yaml"

@@ -60,6 +60,9 @@ unit). It enables:
 
 - **Classic PiKVM UI** on `:8888` — GL.iNet ships it installed but commented out
   in nginx. The Vue UI is untouched on `:443`.
+- **HTTP/2 off** on `:443` and `:8888` while the unit's nginx predates the
+  CVE-2026-123007 fix (1.31.9 / 1.30.7); a fixed nginx keeps GL.iNet's
+  `http2 on`.
 - **`/etc/kvmd/override.yaml`** — validated with `kvmd --dump-config` before it
   is kept; auto-restores the original if validation fails. It carries
   `kvmd.streamer.forever: true`, so kvmd's own streamer runs permanently and
@@ -173,6 +176,7 @@ tools/
   edid.sh                          list / get / set the EDID the unit presents to the host (GL.iNet's presets, incl. 4K30)
   apply-vaulted-credential.sh      push the vaulted KVMD credential (Git Bash; one shell layer)
   uncomment-8888.awk               the classic-UI enable, shared by live + bake
+  nginx-h2-off.sh                  HTTP/2 off while nginx predates the CVE-2026-123007 fix, shared by live + bake
   rk_pack.py / rk_sign.py          rebuild and sign a firmware image
   selftest.sh / verify-gates.sh    the CI checks, and proof they can fail
   publish-github.sh                the GitHub mirror: clone the forge, scrub with tools/publish/, prove, push

@@ -53,6 +53,7 @@ for f in uncomment-8888.awk override.yaml S99kvmd-vnc S24glkvm-config patches/MA
 done
 command -v mksquashfs >/dev/null 2>&1 || die "mksquashfs not installed"
 command -v python3    >/dev/null 2>&1 || die "python3 not installed"
+command -v strings    >/dev/null 2>&1 || die "strings not installed (binutils); step 2b reads nginx's version with it"
 
 echo ">> fresh working copy"
 rm -rf "$WORK"
@@ -97,6 +98,20 @@ b_new=$(tr -cd '{}' < "$CONF.new"  | awk '{o=gsub(/\{/,"");c=gsub(/\}/,"");print
 mv "$CONF.new" "$CONF"
 chmod --reference="$CONF.orig" "$CONF"
 ok "8888 server block live; braces balanced; vendor conf kept as .orig"
+
+# ---------------------------------------------------------------- 2b. HTTP/2 off
+# CVE-2026-123007: HTTP/2 stays off while the image's nginx predates the fix
+# (Lewis, 2026-11-19). The version comes from the ARM binary's own banner, so
+# a GL.iNet image with a fixed nginx keeps its HTTP/2.
+echo ">> 2b. HTTP/2 off while nginx is vulnerable to CVE-2026-123007"
+NGX_VER=$(strings "$WORK/usr/sbin/nginx" | sed -n 's|^nginx/\([0-9][0-9.]*\)$|\1|p' | head -1)
+[ -n "$NGX_VER" ] || die "no nginx/<version> banner in usr/sbin/nginx"
+MAKO="$WORK/etc/kvmd/nginx/nginx.conf.mako"
+[ -f "$MAKO" ] || die "$MAKO absent"
+sh "$IN/nginx-h2-off.sh" "$NGX_VER" "$CONF" "$MAKO" || die "nginx-h2-off.sh left HTTP/2 on"
+b_h2=$(tr -cd '{}' < "$CONF" | awk '{o=gsub(/\{/,"");c=gsub(/\}/,"");print o-c}')
+[ "$b_h2" = "$b_new" ] || die "brace balance changed by the HTTP/2 edit ($b_new -> $b_h2)"
+ok "nginx $NGX_VER: HTTP/2 off or already fixed"
 
 # ---------------------------------------------------------------- 3. override.yaml
 echo ">> 3. /etc/kvmd/override.yaml"

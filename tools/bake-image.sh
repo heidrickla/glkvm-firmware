@@ -145,6 +145,7 @@ trap 'rm -rf "$STAGE"' EXIT INT TERM
 # not found" on the device, so it is cheap insurance and the remote side
 # asserts it anyway.
 tr -d '\r' < "$HERE/uncomment-8888.awk"    > "$STAGE/in/uncomment-8888.awk"
+tr -d '\r' < "$HERE/nginx-h2-off.sh"       > "$STAGE/in/nginx-h2-off.sh"
 tr -d '\r' < "$HERE/override.yaml.example" > "$STAGE/in/override.yaml"
 tr -d '\r' < "$HERE/S99kvmd-vnc"           > "$STAGE/in/S99kvmd-vnc"
 tr -d '\r' < "$HERE/S24glkvm-config"       > "$STAGE/in/S24glkvm-config"
@@ -176,14 +177,14 @@ GITDIRTY=$(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 {
     echo "glkvm-firmware bake $(date -u +%Y-%m-%dT%H:%M:%SZ) git=$GITREV dirty-files=$GITDIRTY"
     echo "base: $(basename "$VENDOR") sha256=$(sha256sum "$VENDOR" | cut -c1-16)"
-    echo "contents: signing-key classic-ui-8888 override.yaml streamer-forever vnc-autostart patches:MANIFEST ssh-authorized-keys $OCR_NOTE"
+    echo "contents: signing-key classic-ui-8888 http2-off-until-cve-2026-123007-fixed override.yaml streamer-forever vnc-autostart patches:MANIFEST ssh-authorized-keys $OCR_NOTE"
     echo "auth: kvmd.auth.enabled=false (deliberate, temporary - see override.yaml banner)"
     echo "streamer: kvmd.streamer.forever=true (default since 2026-09-01)"
     echo "revert: tools/deprovision.sh restores the .orig files shipped alongside"
 } > "$STAGE/in/manifest.txt"
 cp "$HERE/bake-image.remote.sh" "$STAGE/bake-image.remote.sh"
 tr -d '\r' < "$HERE/bake-image.remote.sh" > "$STAGE/bake-image.remote.sh"
-ok "7 inputs + remote script staged ($GITREV, $GITDIRTY uncommitted files)"
+ok "8 inputs + remote script staged ($GITREV, $GITDIRTY uncommitted files)"
 
 ( cd "$STAGE" && tar -czf - in bake-image.remote.sh ) \
     | $SSH 'rm -rf ~/bake/in ~/bake/bake-image.remote.sh && tar -xzf - -C ~/bake' \
