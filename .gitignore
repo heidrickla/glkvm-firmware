@@ -34,3 +34,4 @@ checkpoints/
 
 # generated panel renders/captures
 panel-*.png
+settings.local.json
