@@ -1,0 +1,16 @@
+16c800a6f6a156aa8529e0312d9d552defe479264655c3fa494864948b5582f8  usr/bin/kvmd-ipmi
+1ed6e2065939d09973f9e2ee79f7c4ce7b67f0f25204bc2f36e1ccd8360156e5  usr/bin/kvmd-vnc
+73d9c7befd86dd5979de83282cb0ee670af58e63cb4cdcc78e9d21a62325777a  usr/lib/python3.12/site-packages/kvmd/apps/ipmi/__init__.pyc
+aa8f6b0280d631f4a49b1d7ec77d2f49dcda74b9cccaf584d9363849bca5e9d6  usr/lib/python3.12/site-packages/kvmd/apps/ipmi/__main__.pyc
+eea3310df2a042d8857d5303aad6404378730fd825cd9d885fb031c2e8500e42  usr/lib/python3.12/site-packages/kvmd/apps/ipmi/auth.pyc
+f20cf6768d6a6fcc484709322e4b5f8906eb86eac4f9420e2f70c61ec07bdff1  usr/lib/python3.12/site-packages/kvmd/apps/ipmi/server.pyc
+c924e06aab663d0393f47f3c7a460771483934ce1a4d6568a8dd13d38260ae72  usr/lib/python3.12/site-packages/kvmd/apps/vnc/__init__.pyc
+4cf8a9b78768e0f3eef901a44c35f6875e9ae8f3570c7969592121af6273771d  usr/lib/python3.12/site-packages/kvmd/apps/vnc/__main__.pyc
+1c73a5ec00be892dedde1fa1da9e0145488b19ca1a7ae9f331397e25df1db4f2  usr/lib/python3.12/site-packages/kvmd/apps/vnc/fonts/Azbuka04.ttf
+c9beb2a39d34778a8d657c977a0b550ccfe5e5a5440673f2eb21841536140bd5  usr/lib/python3.12/site-packages/kvmd/apps/vnc/render.pyc
+8d6055a6575fbb546b8fb09a77953e82681b15859da033a47a4a12051697548e  usr/lib/python3.12/site-packages/kvmd/apps/vnc/rfb/__init__.pyc
+33a33152980bb60b3737246697663c9a432236d67c6f729463cc2d3480c794de  usr/lib/python3.12/site-packages/kvmd/apps/vnc/rfb/crypto.pyc
+d9665c4955f5c2736165bad2bd762882dc39782e9f8070808fff38c4aa19d7ea  usr/lib/python3.12/site-packages/kvmd/apps/vnc/rfb/encodings.pyc
+3666c527df5329b161ff15bb8b4f686c72ce5300ea71ec4319736ed5c1d62f11  usr/lib/python3.12/site-packages/kvmd/apps/vnc/rfb/errors.pyc
+4199ffea0868af6b6f8f664f533dccdd12e5308c42e8c42ea8985bdc755589b6  usr/lib/python3.12/site-packages/kvmd/apps/vnc/rfb/stream.pyc
+331f8cfedcb04e665bc5c33fc046d7e9bc5bd26b0ff14a87aaa73cd86003aafe  usr/lib/python3.12/site-packages/kvmd/apps/vnc/server.pyc

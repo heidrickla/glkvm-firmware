@@ -163,7 +163,8 @@ tools/
   panel.sh / panel.py              draw on the front LCD in GL.iNet's own style
   drift.sh                         read-only diff of a unit against a checkpoint
   checkpoint.sh / restore-...      snapshot + roll back site-packages and /etc/kvmd
-  bake-image.sh (+ .remote.sh)     build a signed image with provisioning inside
+  bake-image.sh (+ .remote.sh)     build a signed image with provisioning inside, on the vendor image given by --vendor
+carried/                           GL.iNet files a newer base dropped (kvmd VNC and IPMI from 1.10.0), hash-listed beside each tree
   flash.sh                         flash a unit with it (irreversible; wipes the overlay); --from-vault for a stock unit, --check to prove the login first
   S24glkvm-config                  baked init script: re-applies our override, SSH key and VNC hook after GL.iNet's first-boot config restore
   memcheck.sh                      drive the VNC, snapshot, OCR and bitrate paths and watch each process's RSS for growth

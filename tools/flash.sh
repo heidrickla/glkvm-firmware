@@ -1,7 +1,7 @@
 #!/bin/sh
 # flash.sh - flash a Comet KVM with an image built by tools/bake-image.sh.
 #
-#   ./tools/flash.sh <device-ip> firmware/glkvm-RM10-1.10.0-provisioned.img [--from-vault] [--check]
+#   ./tools/flash.sh <device-ip> firmware/glkvm-RM10-<version>-provisioned.img [--from-vault] [--check]
 #
 #   --from-vault  a STOCK unit: kvmd auth is on and it has none of our keys.
 #                 Pulls the login from OpenBao project glkvm -- per-unit names

@@ -160,6 +160,45 @@ head -c 2 "$WORK/etc/init.d/S24glkvm-config" | grep -q '#!' || die "S24glkvm-con
 sh -n "$WORK/etc/init.d/S24glkvm-config" || die "S24glkvm-config does not parse"
 ok "S24glkvm-config installed after S23config; baked copies of override.yaml, the SSH key and the VNC hook alongside"
 
+# ---------------------------------------------------------------- 4d. GoodCloud off
+# GL.iNet ships /etc/glinet/gl-cloud.conf with "enable": true, and a flash wipes
+# the overlay that held our "false". GoodCloud is the service attackers used to
+# push malware to bound units (GL.iNet notice of 2026-11-20); these units reach
+# the self-hosted relay instead, so the image starts with GoodCloud off.
+echo ">> 4d. GoodCloud off by default"
+GLC="$WORK/etc/glinet/gl-cloud.conf"
+[ -f "$GLC" ] || die "no /etc/glinet/gl-cloud.conf in the image"
+[ -f "$GLC.orig" ] || cp -p "$GLC" "$GLC.orig"
+jq -c '.enable = false' "$GLC.orig" > "$GLC.new" || die "gl-cloud.conf is not JSON"
+mv "$GLC.new" "$GLC"; chmod 644 "$GLC"; chown 0:0 "$GLC"
+[ "$(jq -r .enable "$GLC")" = "false" ] || die "gl-cloud.conf still enables GoodCloud"
+ok "gl-cloud.conf enable=false; vendor kept as .orig"
+
+# ---------------------------------------------------------------- 4c. carried apps
+# GL.iNet dropped kvmd's VNC and IPMI apps after 1.10.0 (1.10.3 ships neither
+# the modules nor /usr/bin/kvmd-vnc and kvmd-ipmi; its config schema still has
+# both sections and nothing they import changed). carried/<base>/ holds GL's own
+# 1.10.0 files, each hash-checked against carried/<base>.sha256. A file goes in
+# only where the image lacks it, so an image that still ships an app keeps its own.
+echo ">> 4c. carried apps (files a newer base dropped)"
+carried=0; kept=0
+for sums in "$IN"/carried/*.sha256; do
+    [ -f "$sums" ] || continue
+    tree="${sums%.sha256}"
+    [ -d "$tree" ] || die "carried manifest $(basename "$sums") has no tree beside it"
+    while read -r want rel; do
+        [ -n "$rel" ] || continue
+        got=$(sha256sum "$tree/$rel" | cut -c1-64)
+        [ "$got" = "$want" ] || die "carried $rel: sha256 $got, manifest says $want"
+        if [ -e "$WORK/$rel" ]; then kept=$((kept + 1)); continue; fi
+        mkdir -p "$WORK/$(dirname "$rel")"
+        cp "$tree/$rel" "$WORK/$rel"; chown 0:0 "$WORK/$rel"
+        case "$rel" in usr/bin/*) chmod 755 "$WORK/$rel" ;; *) chmod 644 "$WORK/$rel" ;; esac
+        carried=$((carried + 1))
+    done < "$sums"
+done
+ok "$carried carried file(s) installed, $kept already in the image"
+
 # ---------------------------------------------------------------- 5. patches
 echo ">> 5. patched kvmd modules (every patch the manifest says applies to this image)"
 IMG_FW=$(sed -n 's/^VERSION=//p' "$WORK/etc/os-release" | tr -d '"' | head -1)

@@ -1,0 +1,9 @@
+#!/usr/bin/python
+# EASY-INSTALL-ENTRY-SCRIPT: 'kvmd==4.82','console_scripts','kvmd-ipmi'
+
+__requires__ = 'kvmd==4.82'
+
+from kvmd.apps.ipmi import main
+
+if __name__ == '__main__':
+    main()

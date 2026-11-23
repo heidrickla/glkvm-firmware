@@ -9,6 +9,8 @@
 # --- RM10 (Comet Pro) -- CORRECT for our units. Verified against the vendor's
 #     testing/list-sha256.txt at download time.
 842760f4dbba222cabd73ab41dcd8b60e2adfbe251151ab066d0fb77df21922b *glkvm-RM10-1.10.0-0715-1784101556.img
+#     1.10.3 from the release channel (rm10/release/list-sha256.txt, 2026-11-23):
+6ef5d59f011440c3914713fa0bc0efee61ebd0d44567fc4eb157397876e889bd *glkvm-RM10-1.10.3-1122-1795347044.img
 
 # --- RM1 (Comet) -- WRONG PRODUCT for our units. Kept only because GL.iNet's
 #     kvmd is shared across models, so these are handy for reading code.

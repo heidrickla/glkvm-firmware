@@ -2,14 +2,19 @@
 # bake-image.sh - build a signed GL-RM10 firmware image with this repo's
 # provisioning already inside it.
 #
-#   ./tools/bake-image.sh <build-vm-ip> [--out firmware/<name>.img]
+#   ./tools/bake-image.sh <build-vm-ip> --vendor firmware/<vendor>.img [--out firmware/<name>.img]
+#
+# The vendor image is the one input that decides the base: its rootfs is read
+# out of it here, and the output is named after its version unless --out says
+# otherwise. On the build VM each base unpacks into ~/bake/<rootfs sha256[:12]>,
+# so a tree unpacked from one firmware is never reused for another.
 #
 # BUILDS ONLY. It never touches a KVM. Flashing is a separate, deliberate step
 # that wipes the overlay (including /root/.ssh/authorized_keys) and needs
 # `?skip_verify=true` the first time, because the key currently installed on a
 # stock unit is GL.iNet's, not ours.
 #
-# WHAT GOES INTO THE IMAGE (all applied to the vendor 1.10.0 rootfs):
+# WHAT GOES INTO THE IMAGE (all applied to the vendor rootfs):
 #   * our firmware signing public key   (vendor's kept as public.raw.glinet)
 #   * classic PiKVM UI server block on :8888
 #   * tools/override.yaml.example as /etc/kvmd/override.yaml  -- NOTE this
@@ -42,17 +47,24 @@ set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 
-VM="${1:-}"
-OUT="$ROOT/firmware/glkvm-RM10-1.10.0-provisioned.img"
-[ "${2:-}" = "--out" ] && OUT="${3:?--out needs a path}"
-
-VENDOR="$ROOT/firmware/glkvm-RM10-1.10.0-0715-1784101556.img"
-# Product is in the filename on purpose. extracted/rootfs-1.10.0.squashfs was
-# the RM1 rootfs (zstd, no LCD assets, byte-identical to the RM1 image's
-# partition) and one bake went all the way to mksquashfs on it before anything
-# noticed. The preflight below now proves this file IS the rootfs inside the
-# RM10 image; the name is just the first line of defence.
-SQFS="$ROOT/extracted/rootfs-RM10-1.10.0.squashfs"
+VM="${1:-}"; [ $# -gt 0 ] && shift
+VENDOR=""; OUT=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --vendor) VENDOR="${2:?--vendor needs a path}"; shift 2 ;;
+        --out)    OUT="${2:?--out needs a path}"; shift 2 ;;
+        *) echo "FAIL: unknown argument $1" >&2; exit 1 ;;
+    esac
+done
+# Only an RM10 image may be a base: the RM1 rootfs (zstd, no LCD assets) once
+# went all the way to mksquashfs. The rootfs comes out of this hash-checked
+# image itself, so there is no separate squashfs that could be the wrong one.
+case "$(basename "${VENDOR:-x}")" in
+    glkvm-RM10-*-*.img) ;;
+    *) echo "FAIL: --vendor must be a glkvm-RM10-<version>-<build>.img vendor image" >&2; exit 1 ;;
+esac
+BASEVER=$(basename "$VENDOR" | sed -E 's/^glkvm-RM10-([0-9.]+)-.*/\1/')
+[ -n "$OUT" ] || OUT="$ROOT/firmware/glkvm-RM10-$BASEVER-provisioned.img"
 VMKEY="$ROOT/.ssh-buildvm/id_ed25519"
 PRIV="$ROOT/.signing-key/glkvm-signing.priv"
 PUB="$ROOT/.signing-key/glkvm-signing.pub"
@@ -62,7 +74,7 @@ PATCH="$ROOT/patches/kvmd/apps/kvmd/api/export.py"
 die() { echo "FAIL: $*" >&2; exit 1; }
 ok()  { printf '  ok   %s\n' "$*"; }
 
-[ -n "$VM" ] || die "usage: $0 <build-vm-ip> [--out <path>]"
+[ -n "$VM" ] || die "usage: $0 <build-vm-ip> --vendor <vendor.img> [--out <path>]"
 echo "$VM" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || die "'$VM' is not a bare IPv4 address"
 
 PY=python3; command -v python3 >/dev/null 2>&1 || PY=python
@@ -71,7 +83,6 @@ command -v "$PY" >/dev/null 2>&1 || die "no python for rk_pack/rk_sign"
 # ---------------------------------------------------------------- preflight
 echo "=== preflight ==="
 [ -f "$VENDOR" ] || die "vendor image missing: $VENDOR (run firmware/fetch.sh)"
-[ -f "$SQFS" ]   || die "vendor rootfs squashfs missing: $SQFS"
 [ -f "$PATCH" ]  || die "patch missing: $PATCH"
 [ -f "$SSHPUB" ] || die "device ssh public key missing: $SSHPUB"
 for k in "$PRIV" "$PUB"; do
@@ -93,26 +104,28 @@ got=$(sha256sum "$VENDOR" | cut -d' ' -f1)
 [ "$got" = "$want" ] || die "$(basename "$VENDOR") sha256 $got, SHA256SUMS says $want"
 ok "vendor image matches SHA256SUMS"
 
-# PRODUCT IDENTITY. The squashfs must be the rootfs partition of the RM10
-# vendor image, byte for byte. This is the check that was missing when the RM1
-# rootfs (zstd, wrong SoC, no LCD) went through every other gate and reached
-# mksquashfs. A filename cannot prove which hardware a rootfs is for; a hash
-# against the hash-verified vendor image can.
+STAGE=$(mktemp -d 2>/dev/null) || STAGE="${TMPDIR:-/tmp}/bake.$$"
+mkdir -p "$STAGE/in"
+trap 'rm -rf "$STAGE"' EXIT INT TERM
+
+# THE BASE ROOTFS, read out of the vendor image's own partition table.
+SQFS="$STAGE/rootfs-vendor.squashfs"
 "$PY" - "$VENDOR" "$SQFS" "$HERE" <<'PY' || exit 1
-import hashlib, sys
+import sys
 sys.path.insert(0, sys.argv[3])
 import rk_pack
 m = rk_pack.parse(sys.argv[1])
 p = next(x for x in m["parts"] if x["name"] == "rootfs")
-inside = bytes(m["rkaf"][p["pos"]:p["pos"] + p["size"]])
-ours = open(sys.argv[2], "rb").read()
-if hashlib.sha256(inside).digest() != hashlib.sha256(ours).digest():
-    sys.stderr.write("FAIL: %s is NOT the rootfs inside %s (%d vs %d bytes) - wrong product?\n"
-                     % (sys.argv[2], sys.argv[1], len(ours), len(inside)))
+body = bytes(m["rkaf"][p["pos"]:p["pos"] + p["size"]])
+if body[:4] != b"hsqs":
+    sys.stderr.write("FAIL: the rootfs partition of %s is not a squashfs\n" % sys.argv[1])
     raise SystemExit(1)
-comp = {1: "gzip", 2: "lzma", 3: "lzo", 4: "xz", 5: "lz4", 6: "zstd"}.get(int.from_bytes(ours[20:22], "little"), "?")
-print("  ok   squashfs is byte-identical to the RM10 image's rootfs partition (%d bytes, %s)" % (len(ours), comp))
+open(sys.argv[2], "wb").write(body)
+comp = {1: "gzip", 2: "lzma", 3: "lzo", 4: "xz", 5: "lz4", 6: "zstd"}.get(int.from_bytes(body[20:22], "little"), "?")
+print("  ok   rootfs read from the vendor image (%d bytes, %s)" % (len(body), comp))
 PY
+BASEID=$(sha256sum "$SQFS" | cut -c1-12)
+BAKE="bake/$BASEID"
 
 SSH="ssh -i $VMKEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new claude@$VM"
 $SSH -n true 2>/dev/null || die "cannot ssh to claude@$VM"
@@ -122,24 +135,20 @@ ok "build VM reachable with squashfs-tools"
 
 # ---------------------------------------------------------------- pristine tree
 echo "=== pristine rootfs on the build VM ==="
-if $SSH -n 'test -d ~/bake/root/etc/kvmd'; then
-    ok "already unpacked at ~/bake/root (reused; it is never modified)"
+if $SSH -n "test -d ~/$BAKE/root/etc/kvmd"; then
+    ok "already unpacked at ~/$BAKE/root (this base only; never modified)"
 else
     echo "  uploading $(du -h "$SQFS" | cut -f1) rootfs squashfs and unpacking ..."
     lsha=$(sha256sum "$SQFS" | cut -c1-64)
-    rsha=$($SSH 'mkdir -p ~/bake && cat > ~/bake/rootfs-1.10.0.squashfs && sha256sum ~/bake/rootfs-1.10.0.squashfs | cut -c1-64' < "$SQFS")
+    rsha=$($SSH "mkdir -p ~/$BAKE && cat > ~/$BAKE/rootfs-vendor.squashfs && sha256sum ~/$BAKE/rootfs-vendor.squashfs | cut -c1-64" < "$SQFS")
     [ "$lsha" = "$rsha" ] || die "squashfs upload corrupted (sha256 mismatch)"
-    $SSH -n 'cd ~/bake && sudo rm -rf root && sudo unsquashfs -q -d root rootfs-1.10.0.squashfs >/dev/null 2>&1 && sudo test -d root/etc/kvmd' \
+    $SSH -n "cd ~/$BAKE && sudo rm -rf root && sudo unsquashfs -q -d root rootfs-vendor.squashfs >/dev/null 2>&1 && sudo test -d root/etc/kvmd" \
         || die "unsquashfs failed on the VM"
     ok "uploaded (sha256 verified) and unpacked"
 fi
 
 # ---------------------------------------------------------------- stage inputs
 echo "=== staging inputs ==="
-STAGE=$(mktemp -d 2>/dev/null) || STAGE="${TMPDIR:-/tmp}/bake.$$"
-mkdir -p "$STAGE/in"
-trap 'rm -rf "$STAGE"' EXIT INT TERM
-
 # Text inputs go through tr -d '\r'. .gitattributes already forces LF for all
 # of them, but a stray CR in S99kvmd-vnc makes busybox report "required file
 # not found" on the device, so it is cheap insurance and the remote side
@@ -159,6 +168,8 @@ mkdir -p "$STAGE/in/patches"
     tr -d '\r' < "$ROOT/patches/$rel" > "$STAGE/in/patches/$rel"
 done
 tr -d '\r' < "$ROOT/patches/MANIFEST"      > "$STAGE/in/patches/MANIFEST"
+# Apps a newer base dropped, as GL shipped them in the base they come from.
+cp -R "$ROOT/carried" "$STAGE/in/carried"
 [ -s "$STAGE/in/patches/kvmd/apps/kvmd/api/export.py" ] || die "export.py did not stage"
 tr -d '\r' < "$SSHPUB"                     > "$STAGE/in/authorized_keys"
 cp "$PUB" "$STAGE/in/signing.pub"
@@ -177,7 +188,7 @@ GITDIRTY=$(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
 {
     echo "glkvm-firmware bake $(date -u +%Y-%m-%dT%H:%M:%SZ) git=$GITREV dirty-files=$GITDIRTY"
     echo "base: $(basename "$VENDOR") sha256=$(sha256sum "$VENDOR" | cut -c1-16)"
-    echo "contents: signing-key classic-ui-8888 http2-off-until-cve-2026-123007-fixed override.yaml streamer-forever vnc-autostart patches:MANIFEST ssh-authorized-keys $OCR_NOTE"
+    echo "contents: signing-key goodcloud-off carried-apps classic-ui-8888 http2-off-until-cve-2026-123007-fixed override.yaml streamer-forever vnc-autostart patches:MANIFEST ssh-authorized-keys $OCR_NOTE"
     echo "auth: kvmd.auth.enabled=false (deliberate, temporary - see override.yaml banner)"
     echo "streamer: kvmd.streamer.forever=true (default since 2026-09-01)"
     echo "revert: tools/deprovision.sh restores the .orig files shipped alongside"
@@ -187,14 +198,14 @@ tr -d '\r' < "$HERE/bake-image.remote.sh" > "$STAGE/bake-image.remote.sh"
 ok "8 inputs + remote script staged ($GITREV, $GITDIRTY uncommitted files)"
 
 ( cd "$STAGE" && tar -czf - in bake-image.remote.sh ) \
-    | $SSH 'rm -rf ~/bake/in ~/bake/bake-image.remote.sh && tar -xzf - -C ~/bake' \
+    | $SSH "rm -rf ~/$BAKE/in ~/$BAKE/bake-image.remote.sh && tar -xzf - -C ~/$BAKE" \
     || die "push to VM failed"
 ok "pushed"
 
 # ---------------------------------------------------------------- bake
 echo "=== baking on $VM (output shown in full; nothing is suppressed) ==="
 LOG="$STAGE/remote.log"
-if $SSH -n 'sudo sh ~/bake/bake-image.remote.sh ~/bake' 2>&1 | tee "$LOG"; then :; else
+if $SSH -n "sudo sh ~/$BAKE/bake-image.remote.sh ~/$BAKE" 2>&1 | tee "$LOG"; then :; else
     die "remote bake failed - see the FAIL: line above"
 fi
 grep -q '^>> baked' "$LOG" || die "remote bake did not reach the end"
@@ -204,7 +215,7 @@ RSHA=$(awk '/^>> baked/{getline; gsub(/ /,""); print}' "$LOG")
 # ---------------------------------------------------------------- pull
 echo "=== pulling the new rootfs ==="
 NEWSQFS="$STAGE/rootfs-provisioned.squashfs"
-$SSH -n 'cat ~/bake/rootfs-provisioned.squashfs' > "$NEWSQFS"
+$SSH -n "cat ~/$BAKE/rootfs-provisioned.squashfs" > "$NEWSQFS"
 LSHA=$(sha256sum "$NEWSQFS" | cut -c1-64)
 [ "$LSHA" = "$RSHA" ] || die "pull corrupted: local $LSHA != remote $RSHA"
 ok "$(wc -c < "$NEWSQFS" | tr -d ' ') bytes, sha256 matches the VM"
