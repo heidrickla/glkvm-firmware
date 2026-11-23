@@ -22,3 +22,5 @@ tools/publish/*.txt text eol=lf
 
 # Patched firmware files under rootfs/ run on the device; a CRLF shebang breaks them the same way.
 rootfs/**     text eol=lf
+carried/** -text
+firmware/SHA256SUMS text eol=lf
