@@ -46,6 +46,25 @@ start() {
         touch /etc/kvmd/user/vnc.enable
         echo "glkvm-config: VNC autostart hook re-added"
     fi
+    relay_client
+}
+
+# THE SELF-HOSTED RELAY CLIENT ON RTTY 9. From 1.10.3 GL.iNet's rtty (9.0.4)
+# always speaks TLS and verifies the server against /var/run/gl-rtty/ca.crt,
+# a fixed path only GoodCloud's S99rtty used to fill; -s, -C, -x and -p are
+# gone, and an unknown option makes rtty exit at once. The relay's onboarding
+# script (S01selfCloud, kept across flashes in /etc/kvmd/user) still passes
+# -sx, so the relay link died on the first 1.10.3 boot (.14, 2026-11-23).
+# The CA file is the system bundle, which verifies the relay's public
+# certificate chain; the old -x skipped verification entirely.
+relay_client() {
+    mkdir -p /var/run/gl-rtty
+    [ -s /var/run/gl-rtty/ca.crt ] || cp -f /etc/ssl/certs/ca-certificates.crt /var/run/gl-rtty/ca.crt
+    SC=/etc/kvmd/user/scripts/S01selfCloud
+    if [ -f "$SC" ] && grep -q 'rtty -sx ' "$SC"; then
+        sed -i 's/rtty -sx /rtty /' "$SC"
+        echo "glkvm-config: relay client flags fitted to rtty 9 (-sx dropped)"
+    fi
 }
 
 case "$1" in
