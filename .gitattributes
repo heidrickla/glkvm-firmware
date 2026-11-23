@@ -24,3 +24,4 @@ tools/publish/*.txt text eol=lf
 rootfs/**     text eol=lf
 carried/** -text
 firmware/SHA256SUMS text eol=lf
+S24glkvm-config text eol=lf
