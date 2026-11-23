@@ -10,9 +10,9 @@ claim tagged `[measured]` / `[source]` / `[untested]` — is in
 
 | Unit | State |
 | --- | --- |
-| `.15` | Provisioned 1.10.0 image since 2026-09-01. Lewis's desktop; the unit with the ATX board. |
-| `.13` | Same image since 2026-09-08 (host: a rack machine, 1080p). |
-| `.14` | Same image since 2026-09-08 (host: an office laptop, 1440p). |
+| `.15` | Provisioned 1.10.3 image since 2026-11-23 (1.10.0 from 2026-09-01). Lewis's desktop; the unit with the ATX board. |
+| `.13` | Same image since 2026-11-23 (host: a rack machine, 1080p). |
+| `.14` | Same image since 2026-11-23 (host: an office laptop, 1440p). |
 
 All three: classic UI, VNC with a picture, OCR, Prometheus, virtual media,
 auth off on the LAN, our SSH key, checkpointed on the image.

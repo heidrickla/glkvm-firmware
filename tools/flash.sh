@@ -220,4 +220,4 @@ printf '  %-10s %s\n' "vnc" "${banner:-no RFB banner}"
 
 echo ""
 echo "  Done. Take a NEW checkpoint on this base and never restore a pre-flash one:"
-echo "    $ROOT/tools/checkpoint.sh $IP flashed-1.10.0"
+echo "    $ROOT/tools/checkpoint.sh $IP flashed-<version>"

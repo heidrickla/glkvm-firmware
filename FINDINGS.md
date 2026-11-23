@@ -2310,6 +2310,14 @@ source to. Modify the stock stack instead; that is what Routes 1-4 above are.
 
 ---
 
+## 1.10.3 and the GoodCloud compromise (2026-11-23)
+
+- `[source]` GL.iNet's notice of 2026-11-20: attackers used GoodCloud to push malware to bound routers and KVMs; RM10 is fixed in 1.10.3. The units had GoodCloud off (`/etc/glinet/gl-cloud.conf` `"enable": false`) and showed none of the published indicators before the upgrade.
+- `[measured]` 1.10.3 (`glkvm-RM10-1.10.3-1122-1795347044.img`, os-release `rm10-1.10.1-release2-dirty`, `/etc/version` `V1.10.3 release1`) changes about 2,900 rootfs files against 1.10.0, 25 kvmd modules among them. Of our patched modules only `api/streamer` changed, and only in line numbers.
+- `[measured]` GL removed kvmd's VNC and IPMI apps (modules and `/usr/bin/kvmd-vnc`, `kvmd-ipmi`); the config schema keeps both sections and nothing they import changed. The bake carries GL's 1.10.0 files from `carried/rm10-1.10.0/`. kvmd-vnc answers RFB 003.008 on all three units.
+- `[measured]` GL ships `gl-cloud.conf` with `"enable": true` in both 1.10.0 and 1.10.3, and a flash wipes the overlay, so the bake writes it `false`.
+- `[measured]` rtty 9.0.4 in 1.10.3 always speaks TLS, verifies against the fixed path `/var/run/gl-rtty/ca.crt`, and has no `-s`, `-C`, `-x` or `-p` (getopt `g:I:i:m:T:h:d:aDt:f:RS:vVc:k:`). The relay client's `rtty -sx` exited at once and logged nothing useful; with the flags gone it logged `load ca certificate file fail`. `S24glkvm-config` now copies the system CA bundle there and drops `-sx` from `S01selfCloud`; rtty then verifies the relay's public chain and logs `register success`.
+
 ## HID devices gone after a kvmd restart (ENXIO): root cause
 
 Observed 2026-10-22 on `.13` and `.14`: after `S98kvmd restart` every `open()` of the virtual mouse devices (`.13`) or of all three HID devices (`.14`) failed with ENXIO while `/dev/hidg*`, the function links and the bound gadget stayed; kvmd logged `Can't open HID-... device` about 30 times a second and never recovered. `kvmd-otgconf --reset-gadget` restored the devices and left `refcount_t: underflow; use-after-free` in dmesg under `cdev_del <- cdev_device_del <- hidg_unbind`.
