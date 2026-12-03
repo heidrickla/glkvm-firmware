@@ -128,7 +128,7 @@ The self-hosted `glkvm-cloud` relay runs as the Home Assistant add-on `local_glk
 | `rootfs/` | patched firmware files outside kvmd, mirroring the root filesystem; the banner names the vendor file's md5, which `apply-file.sh` checks before installing |
 | `carried/` | GL.iNet files a newer base dropped (kvmd VNC and IPMI from 1.10.0), hash-listed beside each tree |
 | `contrib/` | `tigervnc-windows-h264/`: the TigerVNC decoder fix, its regression test and build notes |
-| `docs/` | `firmware-diff-1.8.1-to-1.10.0.md` (the measured delta, credentials redacted), `CONTRIBUTING.md`, `images/` |
+| `docs/` | `firmware-diff-1.8.1-to-1.10.0.md` (the measured delta, credentials redacted), `development.md`, `images/` |
 | `baseline/` | pre-change state captured from `.15` |
 | `FINDINGS.md`, `PLAN.md`, `IDEAS.md` | every claim tagged `[measured]` / `[source]` / `[untested]`; the original plan (partly superseded); ideas |
 | `firmware/` | `fetch.sh` and `SHA256SUMS`; the images are gitignored and fetched on demand |
@@ -153,7 +153,7 @@ script header before pushing anything to GitHub by hand.
 
 ## Contributing and license
 
-See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for the checks to run before a change.
+See [docs/development.md](docs/development.md) for the checks to run before a change.
 
 ## License
 
