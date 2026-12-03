@@ -61,7 +61,7 @@ push() {
 # not trustworthy, and base64 costs nothing at this size.
 pull_png() {
     _remote="$1"; _local="$2"
-    $SSH "base64 -w0 '$_remote'" | python -c "
+    $SSH "base64 -w0 '$_remote'" | "$(command -v python3 || command -v python)" -c "
 import base64, sys
 sys.stdout.buffer.write(base64.b64decode(sys.stdin.read()))
 " > "$_local"
