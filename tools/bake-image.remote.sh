@@ -117,6 +117,12 @@ ok "nginx $NGX_VER: HTTP/2 off or already fixed"
 sh "$IN/nginx-gzip-off.sh" "$CONF" "$MAKO" || die "could not disable KVMD nginx gzip"
 ok "KVMD nginx response compression off in the live config and template"
 
+# ---------------------------------------------------------------- 2d. TLS cipher policy
+TLS="$WORK/etc/kvmd/nginx/ssl.conf"
+[ -f "$TLS.orig" ] || cp -p "$TLS" "$TLS.orig"
+sh "$IN/nginx-aead-only.sh" "$TLS" || die "could not remove CBC from the shared KVMD nginx TLS config"
+ok "TLS 1.2 uses ephemeral AES-GCM, TLS 1.3 remains enabled"
+
 # ---------------------------------------------------------------- 3. override.yaml
 echo ">> 3. /etc/kvmd/override.yaml"
 OV="$WORK/etc/kvmd/override.yaml"

@@ -482,6 +482,20 @@ try "both listeners inherit gzip off" diff -u "$TMPD/nginx-gzip.expected" "$TMPD
 try "a template with gzip already off by default is unchanged" diff -u \
     "$TMPD/nginx-mako.expected" "$TMPD/nginx.conf.mako"
 
+# ---------------------------------------------------------------- nginx TLS cipher policy
+head_ "[5e] nginx-aead-only.sh removes CBC suites from the shared TLS config"
+cat > "$TMPD/ssl.conf" <<'EOF'
+ssl_protocols TLSv1.3 TLSv1.2;
+ssl_ciphers "EECDH+AESGCM:EDH+AESGCM:AES256+EECDH:AES256+EDH";
+EOF
+cat > "$TMPD/ssl.expected" <<'EOF'
+ssl_protocols TLSv1.3 TLSv1.2;
+ssl_ciphers "EECDH+AESGCM:EDH+AESGCM";
+EOF
+try "update the shared nginx TLS policy" sh "$HERE/nginx-aead-only.sh" "$TMPD/ssl.conf"
+try "TLS 1.2 and TLS 1.3 remain configured with GCM-only TLS 1.2 suites" \
+    diff -u "$TMPD/ssl.expected" "$TMPD/ssl.conf"
+
 # ---------------------------------------------------------------- firmware
 head_ "[6] firmware packer"
 # Glob + case rather than `ls | grep` (SC2010): parsing ls breaks on unusual
