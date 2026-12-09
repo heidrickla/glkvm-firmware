@@ -113,6 +113,10 @@ b_h2=$(tr -cd '{}' < "$CONF" | awk '{o=gsub(/\{/,"");c=gsub(/\}/,"");print o-c}'
 [ "$b_h2" = "$b_new" ] || die "brace balance changed by the HTTP/2 edit ($b_new -> $b_h2)"
 ok "nginx $NGX_VER: HTTP/2 off or already fixed"
 
+# ---------------------------------------------------------------- 2c. HTTP response compression
+sh "$IN/nginx-gzip-off.sh" "$CONF" "$MAKO" || die "could not disable KVMD nginx gzip"
+ok "KVMD nginx response compression off in the live config and template"
+
 # ---------------------------------------------------------------- 3. override.yaml
 echo ">> 3. /etc/kvmd/override.yaml"
 OV="$WORK/etc/kvmd/override.yaml"

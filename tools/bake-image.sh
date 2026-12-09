@@ -155,6 +155,7 @@ echo "=== staging inputs ==="
 # asserts it anyway.
 tr -d '\r' < "$HERE/uncomment-8888.awk"    > "$STAGE/in/uncomment-8888.awk"
 tr -d '\r' < "$HERE/nginx-h2-off.sh"       > "$STAGE/in/nginx-h2-off.sh"
+tr -d '\r' < "$HERE/nginx-gzip-off.sh"     > "$STAGE/in/nginx-gzip-off.sh"
 tr -d '\r' < "$HERE/override.yaml.example" > "$STAGE/in/override.yaml"
 tr -d '\r' < "$HERE/S99kvmd-vnc"           > "$STAGE/in/S99kvmd-vnc"
 tr -d '\r' < "$HERE/S24glkvm-config"       > "$STAGE/in/S24glkvm-config"

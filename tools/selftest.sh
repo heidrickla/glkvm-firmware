@@ -453,6 +453,35 @@ else
 fi
 chmod 700 "$TMPD"; chmod 755 "$TMPD/ro"
 
+# ---------------------------------------------------------------- nginx response compression
+head_ "[5d] nginx-gzip-off.sh disables the inherited gzip setting"
+cat > "$TMPD/nginx-kvmd.conf" <<'EOF'
+http {
+    gzip on; # inherited by both web listeners
+    gzip_types application/json;
+    server {
+        listen 443 ssl;
+    }
+    server {
+        listen 8888 ssl;
+    }
+}
+EOF
+cat > "$TMPD/nginx.conf.mako" <<'EOF'
+http {
+    server {
+        listen ${https_port} ssl;
+    }
+}
+EOF
+sed 's/gzip on;/gzip off;/' "$TMPD/nginx-kvmd.conf" > "$TMPD/nginx-gzip.expected"
+cp "$TMPD/nginx.conf.mako" "$TMPD/nginx-mako.expected"
+try "turn gzip off in the firmware configs" sh "$HERE/nginx-gzip-off.sh" \
+    "$TMPD/nginx-kvmd.conf" "$TMPD/nginx.conf.mako"
+try "both listeners inherit gzip off" diff -u "$TMPD/nginx-gzip.expected" "$TMPD/nginx-kvmd.conf"
+try "a template with gzip already off by default is unchanged" diff -u \
+    "$TMPD/nginx-mako.expected" "$TMPD/nginx.conf.mako"
+
 # ---------------------------------------------------------------- firmware
 head_ "[6] firmware packer"
 # Glob + case rather than `ls | grep` (SC2010): parsing ls breaks on unusual
