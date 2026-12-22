@@ -198,7 +198,7 @@ for spec in "443 Vue UI:https://$IP/" "8888 classic:https://$IP:8888/login/" "Pr
     code=$(curl -sk --max-time 12 -o /dev/null -w '%{http_code}' "$url" 2>/dev/null || echo 000)
     if [ "$code" = "200" ]; then ok "$label  HTTP $code"; else bad "$label  HTTP $code"; DRIFT=1; fi
 done
-banner=$(timeout 6 sh -c "exec 3<>/dev/tcp/$IP/5900 && head -c 11 <&3" 2>/dev/null || true)
+banner=$(python3 "$HERE/rfb-banner.py" "$IP" || true)
 case "$banner" in
     RFB*) ok "5900 VNC  $banner" ;;
     *)    bad "5900 VNC  no RFB banner"; DRIFT=1 ;;

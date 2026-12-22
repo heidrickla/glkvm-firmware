@@ -215,7 +215,7 @@ for spec in "443:https://$IP/" "8888:https://$IP:8888/login/" "prometheus:https:
     code=$(curl -sk --max-time 15 -o /dev/null -w '%{http_code}' "${spec#*:}" 2>/dev/null || echo 000)
     printf '  %-10s HTTP %s\n' "${spec%%:*}" "$code"
 done
-banner=$(timeout 6 sh -c "exec 3<>/dev/tcp/$IP/5900 && head -c 11 <&3" 2>/dev/null || true)
+banner=$(python3 "$HERE/rfb-banner.py" "$IP" || true)
 printf '  %-10s %s\n' "vnc" "${banner:-no RFB banner}"
 
 echo ""

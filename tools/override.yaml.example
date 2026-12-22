@@ -138,39 +138,14 @@ otg:
             start_cdrom: true
             start_flash: true
 
-# ###########################################################################
-# ##                                                                       ##
-# ##   AUTHENTICATION IS DISABLED BELOW. THIS IS DELIBERATE AND TEMPORARY. ##
-# ##                                                                       ##
-# ###########################################################################
-#
-# `kvmd.auth.enabled: false` means EVERYTHING on this unit answers with NO
-# credentials to anyone who can reach it on the network:
-#
-#   * the GL.iNet Vue UI on :443 and the classic PiKVM UI on :8888
-#   * the whole REST API — including MSD (mount an ISO and boot the attached
-#     machine from it) and HID (type into the attached machine)
-#   * Redfish power control — /redfish/v1/Systems/0 will power-cycle the
-#     attached host for anyone who asks
-#   * the Prometheus endpoint (kvmd.prometheus.auth.enabled defaults to true,
-#     so this global switch is the only thing exposing it)
-#
-# It is here because Lewis asked for passwordless access while the build
-# settles ("leave it open for now", "we will tighten security when we are
-# done"), and because provision.sh must reproduce the documented state of the
-# unit rather than quietly diverge from it. A KVM is a keyboard, a screen and
-# a boot device attached to something you care about; open means open.
-#
-# TO CLOSE IT: delete the two `auth:` lines below and re-run provision.sh. The
-# credential is already vaulted (OpenBao project `glkvm`,
-# KVMD-HT-USER / KVMD-HT-PASSWORD) and in sync on the device, so nothing else
-# has to change. Consider enabling TOTP at the same time — it is proven working
-# on this hardware and needs no packages installed. See the security section of
-# IDEAS.md for the rest of the hardening list.
+# ---------------------------------------------------------------------------
+# Sign-in for both web pages, the API, Redfish and Prometheus. provision.sh
+# writes this line from its --sign-in answer; off means anyone who can reach
+# the KVM can see the screen, type, mount a disk image and press power.
 # ---------------------------------------------------------------------------
 kvmd:
     auth:
-        enabled: false
+        enabled: true  # sign-in
 
     # kvmd's own streamer, permanently. Neither firmware ever starts it:
     # GL.iNet's manager launches ustreamer only on its own `need_ustreamer`
@@ -178,8 +153,7 @@ kvmd:
     # :8888 has controls and no picture, /api/streamer/snapshot is always 503,
     # and kvmd's OCR endpoint has nothing to read. Measured on 1.10.0,
     # 2026-09-01, with HDMI in connected: 2560x1440 at 60 fps, janus attaches
-    # to the h264 memsink, gl_kvm_gui stays up, load unchanged. Default since
-    # 2026-09-01 (Lewis: "leave streamer.forever: true as the default").
+    # to the h264 memsink, gl_kvm_gui stays up, load unchanged.
     #
     # This key MUST live inside this one kvmd: block. A second top-level
     # `kvmd:` block silently REPLACES the first (PyYAML keeps the last
@@ -194,8 +168,7 @@ kvmd:
         # 5000-25000 rate-control window. It is a cap: a static desktop sits
         # at ~1.8-2.5 Mbit/s under any cap, so idle costs nothing and motion
         # gets the bits. It also governs what the Vue UI's WebRTC sends, so a
-        # WAN viewer may want less. Lewis, 2026-09-01: "the max bitrate
-        # capable of the device". The UI's quality presets override it live.
+        # WAN viewer may want less. The UI's quality presets override it live.
         h264_bitrate:
             default: 20000
 

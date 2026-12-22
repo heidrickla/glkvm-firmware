@@ -1,33 +1,28 @@
 #!/bin/sh
-# provision.sh — bring a GL.iNet Comet KVM to the documented working state.
+# provision.sh - bring a GL.iNet Comet Pro KVM (GL-RM10, firmware 1.10.x) to the
+# documented working state. It asks for what it needs, shows every change and
+# waits for a yes. Safe to run again: it keeps the answers already on the KVM.
 #
-# Idempotent: safe to re-run. Every step verifies itself and reports.
-# Tested end-to-end on GL-RM10 (Comet Pro), fw rm10rc-1.8.1, kvmd 4.82.
+#   Usage:  ./tools/provision.sh [<kvm-ip>] [options]
+#   Undo:   ./tools/deprovision.sh <kvm-ip>
 #
-#   Usage:  ./tools/provision.sh <device-ip> [--force]
-#   Undo:   ./tools/deprovision.sh <device-ip>
+#   --sign-in on|off        the KVM's sign-in; without it, left as it is
+#   --password-file <path>  file whose first line is the web password
+#   --yes                   make the changes without asking
+#   --force                 overwrite override.yaml even when the KVM carries
+#                           settings the repo copy lacks (otherwise it stops)
 #
-#   --force overwrites override.yaml even when the device carries settings the
-#   repo copy lacks. Without it, that case aborts rather than silently
-#   regressing the unit — see step 2.
-#
-# PREREQUISITE — SSH key access. If `ssh -i .ssh-glkvm/id_ed25519 root@<ip>`
-# does not work, install the key first. There is no UI field for it on
-# fw 1.8.1, so use the browser console while logged into the KVM web UI:
-#
-#   (async () => {
-#     const key = '<contents of .ssh-glkvm/id_ed25519.pub>';
-#     const p = await fetch('/api/system/ssh_key', {method:'POST', body: key + '\n'});
-#     console.log(p.status, await p.text());
-#   })()
-#
-# NOTE: that endpoint OVERWRITES authorized_keys; it does not append.
+# The web password is used once, to add this computer's SSH key through the
+# KVM's own API. It is never stored, and never on a command line. That API
+# replaces the KVM's whole key list, so the keys already there are read first
+# and sent back with ours.
 #
 # WHAT THIS DOES
 #   1. Classic PiKVM UI on :8888   (uncomments a server block GL.iNet ships disabled)
-#   2. /etc/kvmd/override.yaml     (enables the VNC server's settings)
-#   3. VNC autostart               (via GL.iNet's OWN user-scripts hook — see below)
-#   4. Patched kvmd modules        (everything under patches/, via apply-module.sh)
+#   2. /etc/kvmd/override.yaml     (sign-in, permanent streamer, VNC settings)
+#   3. Patched kvmd modules        (everything under patches/, via apply-module.sh)
+#   4. VNC autostart               (via GL.iNet's OWN user-scripts hook, see below)
+#   5. Virtual media               (links mass storage into the USB gadget)
 #
 # WHY /etc/kvmd/user/scripts AND NOT /etc/init.d
 #   rcS expands `for i in /etc/init.d/S??*` ONCE, at loop start — which happens
@@ -51,33 +46,236 @@
 # image by default. Neither belongs in a provisioning run.
 
 set -eu
-IP="${1:-}"
-FORCE="no"
-[ "${2:-}" = "--force" ] && FORCE="yes"
+IP=""
+SIGN_IN=""
+PASSWORD_FILE=""
+YES=no
+FORCE=no
 HERE="$(cd "$(dirname "$0")" && pwd)"
 KEY="$HERE/../.ssh-glkvm/id_ed25519"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 ok()  { printf '  \033[32m✓\033[0m %s\n' "$*"; }
-no()  { printf '  \033[31m✗\033[0m %s\n' "$*"; }
+no()  { PROBLEMS=$((PROBLEMS + 1)); printf '  \033[31m✗\033[0m %s\n' "$*"; }
+PROBLEMS=0
 
-[ -n "$IP" ] || die "usage: $0 <device-ip>"
-echo "$IP" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' \
-  || die "'$IP' is not a bare IPv4 address (refusing hostnames — mDNS can hit the wrong unit)"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --sign-in|--password-file) [ $# -ge 2 ] || die "$1 needs a value" ;;
+    esac
+    case "$1" in
+        --sign-in)       SIGN_IN="$2"; shift
+                         case "$SIGN_IN" in on|off) ;; *) die "--sign-in takes on or off" ;; esac ;;
+        --password-file) PASSWORD_FILE="$2"; shift
+                         [ -r "$PASSWORD_FILE" ] || die "cannot read the password file '$PASSWORD_FILE'" ;;
+        --yes)           YES=yes ;;
+        --force)         FORCE=yes ;;
+        -*)              die "unknown option $1 (see the top of $0)" ;;
+        *)               [ -z "$IP" ] || die "one KVM at a time: got '$IP' and '$1'"; IP="$1" ;;
+    esac
+    shift
+done
+[ -t 0 ] && ASK=yes || ASK=no
+[ "$ASK" = yes ] || [ "$YES" = yes ] || die "nobody to ask here: add --yes to make the changes without questions"
+for tool in ssh scp ssh-keygen curl python3; do
+    command -v "$tool" >/dev/null 2>&1 || die "this needs '$tool'; install it and run again"
+done
 
+is_ip() { printf '%s\n' "$1" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$'; }
+while [ -z "$IP" ] && [ "$ASK" = yes ]; do
+    printf "KVM's IP address (for example 192.168.1.50): "
+    read -r IP || die "no address given"
+    is_ip "$IP" || { echo "  '$IP' is not an IP address like 192.168.1.50"; IP=""; }
+done
+[ -n "$IP" ] || die "usage: $0 <kvm-ip>"
+is_ip "$IP" || die "'$IP' is not a bare IPv4 address (refusing hostnames, which can reach the wrong unit)"
+
+# One exit path. A failure on a KVM this run was the first to change is undone;
+# on one that was already set up, an undo would remove more than this run did.
+TMPD=$(mktemp -d) || die "mktemp failed"
+STATE=unchanged      # unchanged, first (changing, never provisioned before), again, finished
+KEEP_KEY=--keep-key
+finish() {
+    rc=$?
+    trap - EXIT INT TERM
+    [ "$ASK" = no ] || stty echo 2>/dev/null || true
+    rm -rf "$TMPD"
+    [ "$rc" -eq 0 ] && exit 0
+    case "$STATE" in
+        unchanged) echo "Nothing on the KVM was changed." >&2 ;;
+        first)     echo "Putting the KVM back as it was ..." >&2
+                   "$HERE/deprovision.sh" "$IP" $KEEP_KEY >&2 \
+                       || echo "The KVM could not be put back; when it answers again, run: $HERE/deprovision.sh $IP" >&2 ;;
+        again)     echo "The KVM is partly updated. Run this again to continue, or undo everything with: $HERE/deprovision.sh $IP" >&2 ;;
+    esac
+    exit "$rc"
+}
+trap finish EXIT
+trap 'exit 130' INT TERM
+
+# ---------------------------------------------------------------- the KVM's API
+export no_proxy='*' NO_PROXY='*'   # the KVM is on this network, never behind a proxy
+PASSWORD=""
+# The password reaches curl on stdin as a config line, never as an argument.
+api() {
+    _path="$1"; shift
+    if [ -n "$PASSWORD" ]; then
+        printf 'header = "X-KVMD-User: admin"\nheader = "X-KVMD-Passwd: %s"\n' \
+            "$(printf '%s' "$PASSWORD" | sed 's/[\\"]/\\&/g')"
+    fi | curl -sk --max-time 20 -K - "$@" "https://$IP/api/$_path"
+}
+api_code() { api "$1" -o /dev/null -w '%{http_code}' || true; }
+result()   { python3 -c 'import json, sys; print(json.load(sys.stdin)["result"][sys.argv[1]])' "$1" 2>/dev/null; }
+
+echo "=== checking $IP (nothing is changed yet) ==="
+case "$(api init/is_inited | result is_inited)" in
+    True)  ;;
+    False) die "this KVM has no password yet. Open https://$IP/ in a browser, choose one, then run this again." ;;
+    *)     die "no GL.iNet KVM answers at https://$IP/. Check the address and that the KVM is on." ;;
+esac
+case "$(api_code auth/check)" in
+    200)     SIGN_IN_NOW=off ;;
+    401|403) SIGN_IN_NOW=on ;;
+    *)       die "the KVM at $IP did not answer a sign-in check. Wait a minute and run this again." ;;
+esac
+
+SSH_OPTS="-i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new"
+SSH="ssh $SSH_OPTS root@$IP"
+SCP="scp -q $SSH_OPTS"
+HAVE_SHELL=no
 if [ -f "$KEY" ]; then
-    SSH="ssh -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new root@$IP"
-    SCP="scp -q -i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
-else
-    SSH="ssh -o BatchMode=yes root@$IP"
-    SCP="scp -q -o BatchMode=yes"
+    if $SSH -n true 2>"$TMPD/ssh.err"; then
+        HAVE_SHELL=yes
+    elif grep -q "HOST IDENTIFICATION HAS CHANGED" "$TMPD/ssh.err"; then
+        die "the KVM at $IP is not the one this computer knew, or it was reset or flashed since. If that is expected, run 'ssh-keygen -R $IP' and then this again."
+    fi
 fi
 
+# Without a working key, the web password is needed once.
+if [ "$HAVE_SHELL" = no ] && [ "$SIGN_IN_NOW" = on ]; then
+    [ -z "$PASSWORD_FILE" ] || PASSWORD=$(head -n 1 "$PASSWORD_FILE" | tr -d '\r\n')
+    tries=0
+    while :; do
+        if [ -z "$PASSWORD_FILE" ]; then
+            [ "$ASK" = yes ] || die "this KVM needs its web password once: add --password-file <path>"
+            stty -echo
+            printf "KVM's web password (hidden, used once to add an SSH key): "
+            IFS= read -r PASSWORD || true
+            stty echo; echo
+        fi
+        [ -z "$PASSWORD" ] || [ "$(api_code auth/check)" != 200 ] || break
+        tries=$((tries + 1))
+        [ -z "$PASSWORD_FILE" ] && [ "$tries" -lt 3 ] \
+            || die "the KVM refused the password. With two-factor sign-in on, add the 6-digit code right after the password."
+        echo "  the KVM refused it; try again"
+    done
+    ok "password accepted"
+fi
+
+KEYS_READ=yes
+if [ "$HAVE_SHELL" = yes ]; then
+    $SSH -n cat /etc/version > "$TMPD/version" || die "could not read the KVM's firmware version"
+    MODEL=$(sed -n 's/^RK_MODEL=//p' "$TMPD/version"); VER=$(sed -n 's/^RK_VERSION=//p' "$TMPD/version")
+else
+    api upgrade/version > "$TMPD/version" || true
+    MODEL=$(result model < "$TMPD/version" || true); VER=$(result version < "$TMPD/version" || true)
+    api system/ssh_key | result ssh_key > "$TMPD/keys" || KEYS_READ=no
+fi
+[ "$MODEL" = RM10 ] || die "this is a '${MODEL:-unknown}' KVM; this setup is for the Comet Pro (RM10) only"
+case "$VER" in
+    V1.10.*) ok "Comet Pro (RM10), firmware $VER" ;;
+    *) die "this KVM runs firmware '${VER:-unknown}' and this setup needs 1.10.x. Change its firmware on its own web page, then run this again." ;;
+esac
+
+# ---------------------------------------------------------------- the one choice
+if [ -z "$SIGN_IN" ]; then
+    SIGN_IN=$SIGN_IN_NOW
+    if [ "$SIGN_IN_NOW" = on ] && [ "$YES" = no ]; then
+        echo
+        echo "Without the sign-in, anyone on your network can see the screen, type and press power."
+        printf "Keep the KVM's sign-in on? [Y/n] "
+        read -r answer || die "no answer"
+        case "$answer" in [Nn]*) SIGN_IN=off ;; esac
+    fi
+fi
+
+# ---------------------------------------------------------------- the plan
+echo
+echo "This will change the KVM at $IP:"
+if [ "$HAVE_SHELL" = no ] && [ "$KEYS_READ" = no ]; then
+    echo "  - SSH: add this computer's key. The KVM did not list its keys, so any key already there is REPLACED"
+elif [ "$HAVE_SHELL" = no ]; then
+    echo "  - SSH: add this computer's key; keys already there stay ($(grep -c '[^[:space:]]' "$TMPD/keys" || true) found)"
+fi
+if [ "$SIGN_IN" = "$SIGN_IN_NOW" ]; then
+    echo "  - sign-in: $SIGN_IN, as it is now"
+else
+    echo "  - sign-in: turned $SIGN_IN (it is $SIGN_IN_NOW now)"
+fi
+cat <<EOF
+  - web: the classic PiKVM page on port 8888, beside GL.iNet's own page
+  - web: HTTP/2 off while the KVM's nginx has the CVE-2026-123007 hole
+  - settings (/etc/kvmd/override.yaml): picture always on, up to 20 Mbit/s video, virtual media
+  - VNC server on port 5900, started at every boot
+  - fixes to GL.iNet's kvmd and USB reset script
+The KVM's web page drops for about a minute, and the attached computer sees its USB reconnect.
+GL.iNet's files are kept on the KVM. To put them back: $HERE/deprovision.sh $IP
+EOF
+if [ "$YES" = no ]; then
+    printf "Make these changes? [y/N] "
+    read -r answer || die "no answer"
+    case "$answer" in [Yy]*) ;; *) echo "Nothing on the KVM was changed."; exit 0 ;; esac
+fi
+
+# ---------------------------------------------------------------- SSH key
+echo
 echo "=== provisioning $IP ==="
-$SSH true 2>/dev/null || die "cannot ssh to $IP — see the PREREQUISITE note at the top of this script."
-MODEL=$($SSH 'cat /proc/gl-hw-info/model 2>/dev/null || echo unknown')
-VER=$($SSH 'grep ^VERSION= /etc/os-release 2>/dev/null | cut -d= -f2')
-ok "connected — model=$MODEL version=$VER"
+if [ "$HAVE_SHELL" = no ]; then
+    if [ ! -f "$KEY" ]; then
+        mkdir -p "$(dirname "$KEY")" && chmod 700 "$(dirname "$KEY")"
+        ssh-keygen -q -t ed25519 -N "" -C glkvm-firmware -f "$KEY" || die "could not make an SSH key at $KEY"
+    fi
+    { grep '[^[:space:]]' "$TMPD/keys" || true; cat "$KEY.pub"; } > "$TMPD/newkeys"
+    if [ "$(api system/ssh_key --data-binary "@$TMPD/newkeys" | result success)" != True ] || ! $SSH -n true; then
+        [ "$KEYS_READ" = no ] || api system/ssh_key --data-binary "@$TMPD/keys" >/dev/null || true
+        die "the KVM did not take the SSH key"
+    fi
+    KEEP_KEY=""
+    STATE=first
+    ok "SSH key added"
+fi
+PASSWORD=""
+
+# The .orig copy is what an earlier run leaves behind and deprovision.sh removes.
+if $SSH -n '[ -f /etc/kvmd/override.yaml.orig ]'; then PRIOR=again; else PRIOR=first; fi
+
+# The new override.yaml, and what the KVM's own holds that it would lose.
+sed "s/enabled: true  # sign-in\$/enabled: $([ "$SIGN_IN" = on ] && echo true || echo false)  # sign-in/" \
+    "$HERE/override.yaml.example" > "$TMPD/override.yaml"
+$SSH -n 'cat /etc/kvmd/override.yaml' > "$TMPD/device.yaml" || die "could not read the KVM's override.yaml"
+strip() { sed 's/#.*$//; s/[[:space:]]*$//' "$1" | grep -v '^$' | sort -u; }
+strip "$TMPD/device.yaml" > "$TMPD/device.txt" || true
+{ strip "$TMPD/override.yaml"; echo "        enabled: true"; echo "        enabled: false"; } | sort -u > "$TMPD/new.txt"
+LOST=$(comm -23 "$TMPD/device.txt" "$TMPD/new.txt")
+if [ -n "$LOST" ] && [ "$FORCE" = no ]; then
+    echo "The KVM's /etc/kvmd/override.yaml has settings this setup would remove:"
+    printf '%s\n' "$LOST" | sed 's/^/      /'
+    die "stopping so they are not lost. Add them to tools/override.yaml.example, or run this again with --force to drop them."
+fi
+
+# wait_for <seconds> <command...>
+wait_for() {
+    _left="$1"; shift
+    until "$@"; do
+        [ "$_left" -gt 0 ] || return 1
+        _left=$((_left - 3)); sleep 3
+    done
+}
+kvmd_answers() { [ "$(api_code auth/check)" = "$1" ]; }
+vnc_listens()  { $SSH -n 'netstat -ltn 2>/dev/null | grep -q ":5900"'; }
+
+# Set just before the first change, which a failure from here on undoes.
+STATE=$PRIOR
 
 # ---------------------------------------------------------------- 1. classic UI
 echo
@@ -116,61 +314,35 @@ fi
 echo
 echo "[2/5] /etc/kvmd/override.yaml"
 
-# DO NOT CLOBBER SILENTLY. This step overwrites the live override.yaml with the
-# repo copy. If the device carries settings the repo copy lacks, that is a
-# REGRESSION, not a provision — and a silent one. Real example, 2026-09-01:
-# `.15` had `kvmd.auth.enabled: false` (deliberate, passwordless while the
-# build settles) which override.yaml.example does not carry, so a routine
-# re-run would have quietly switched authentication back on.
-#
-# So: diff the meaningful lines first and refuse unless --force is given.
-TMPD=$(mktemp -d 2>/dev/null || echo "/tmp/prov.$$")
-mkdir -p "$TMPD"
-trap 'rm -rf "$TMPD"' EXIT INT TERM
-
-if $SSH 'cat /etc/kvmd/override.yaml' > "$TMPD/device.yaml" 2>/dev/null; then
-    # Comments and blanks differ constantly and mean nothing; compare content.
-    strip() { sed 's/#.*$//' "$1" | sed 's/[[:space:]]*$//' | grep -v '^[[:space:]]*$' | sort -u; }
-    strip "$TMPD/device.yaml"          > "$TMPD/dev.txt"
-    strip "$HERE/override.yaml.example" > "$TMPD/repo.txt"
-    LOST=$(comm -23 "$TMPD/dev.txt" "$TMPD/repo.txt" 2>/dev/null || true)
-    if [ -n "$LOST" ] && [ "$FORCE" != "yes" ]; then
-        no "the device's override.yaml has settings this repo copy does NOT:"
-        printf '%s\n' "$LOST" | sed 's/^/        /'
-        die "refusing to overwrite and lose them.
-       Either fold these into tools/override.yaml.example, or re-run with:
-           $0 $IP --force"
-    fi
-    [ -n "$LOST" ] && no "--force given: overwriting anyway, losing the lines above"
-fi
-
-$SSH '[ -f /etc/kvmd/override.yaml.orig ] || cp /etc/kvmd/override.yaml /etc/kvmd/override.yaml.orig'
-$SCP "$HERE/override.yaml.example" "root@$IP:/etc/kvmd/override.yaml"
-if $SSH 'kvmd --dump-config >/dev/null 2>&1'; then
-    ok "installed and validates (kvmd --dump-config exit 0)"
+$SSH -n 'cd /etc/kvmd && { [ -f override.yaml.orig ] || cp -p override.yaml override.yaml.orig; } && cp -p override.yaml override.yaml.before'
+$SCP "$TMPD/override.yaml" "root@$IP:/etc/kvmd/override.yaml"
+if $SSH -n 'kvmd --dump-config >/dev/null 2>&1'; then
+    $SSH -n 'rm -f /etc/kvmd/override.yaml.before'
+    ok "installed and validates (kvmd --dump-config exit 0); sign-in $SIGN_IN"
 else
-    $SSH 'cp /etc/kvmd/override.yaml.orig /etc/kvmd/override.yaml'
-    die "override.yaml FAILED validation — restored the original, nothing changed"
+    $SSH -n 'mv /etc/kvmd/override.yaml.before /etc/kvmd/override.yaml'
+    die "the new override.yaml FAILED validation; the KVM has its previous one again"
 fi
 
-# ---------------------------------------------------------------- 3. VNC
+# ---------------------------------------------------------------- 3. patches
 echo
-echo "[3/5] VNC server (autostart via /etc/kvmd/user/scripts)"
-$SSH 'mkdir -p /etc/kvmd/user/scripts'
-$SCP "$HERE/S99kvmd-vnc" "root@$IP:/etc/kvmd/user/scripts/"
-$SSH 'chmod +x /etc/kvmd/user/scripts/S99kvmd-vnc
-      # A copy in /etc/init.d can never autostart (see header) — remove any.
-      [ -e /etc/init.d/S99kvmd-vnc ] && { /etc/init.d/S99kvmd-vnc stop >/dev/null 2>&1 || true; rm -f /etc/init.d/S99kvmd-vnc; }
-      mkdir -p /etc/kvmd/user && touch /etc/kvmd/user/vnc.enable
-      /etc/kvmd/user/scripts/S99kvmd-vnc restart >/dev/null 2>&1 || true'
-sleep 4
-$SSH 'netstat -ltn 2>/dev/null | grep -q ":5900"' \
-    && ok "running and listening on 5900" \
-    || no "5900 not listening — check: $SSH '/etc/kvmd/user/scripts/S99kvmd-vnc status'"
+echo "[3/5] patched kvmd modules"
+# GL.iNet dropped kvmd's VNC app after 1.10.0. carried/ holds their own files,
+# hash-listed beside the tree; they go on only where the firmware has none, with
+# a marker so deprovision.sh knows to take them off again.
+VNC_APP=/usr/lib/python3.12/site-packages/kvmd/apps/vnc
+if $SSH -n '[ -x /usr/bin/kvmd-vnc ]'; then
+    ok "this firmware has the VNC app"
+else
+    grep -v ipmi "$HERE/../carried/rm10-1.10.0.sha256" > "$TMPD/carried.sha256"
+    sed 's/^[0-9a-f]*  //' "$TMPD/carried.sha256" > "$TMPD/carried.list"
+    tar -C "$HERE/../carried/rm10-1.10.0" -cf - -T "$TMPD/carried.list" \
+        | $SSH "mkdir -p $VNC_APP && touch $VNC_APP/.glkvm-carried && tar -xof - -C /" \
+        && $SSH "cd / && chmod 755 usr/bin/kvmd-vnc && sha256sum -c - >/dev/null" < "$TMPD/carried.sha256" \
+        || die "the VNC app did not install intact"
+    ok "VNC app installed ($(grep -c '' "$TMPD/carried.list") files GL.iNet's 1.10.0 had)"
+fi
 
-# ---------------------------------------------------------------- 4. patches
-echo
-echo "[4/5] patched kvmd modules"
 # Everything under patches/ mirrors the site-packages tree. apply-module.sh
 # keeps the vendor .pyc as .pyc.orig the FIRST time only, so re-running this
 # whole script cannot lose the original or stack patches on patches.
@@ -230,11 +402,11 @@ if [ "$PATCHED" -gt 0 ]; then
     # One restart covers the whole batch AND picks up the override.yaml from
     # step 2, which otherwise would not take effect until a reboot.
     echo "      restarting kvmd to load them ..."
-    $SSH '/etc/init.d/S98kvmd restart >/dev/null 2>&1 || true'
-    sleep 15
-    $SSH 'python3 -c "import kvmd" 2>/dev/null' \
-        && ok "kvmd imports cleanly after restart" \
-        || no "kvmd will not import — revert with: $HERE/apply-module.sh $IP <patch> --revert"
+    $SSH -n '/etc/init.d/S98kvmd restart >/dev/null 2>&1 || true'
+    sleep 3
+    want=401; [ "$SIGN_IN" = off ] && want=200
+    wait_for 90 kvmd_answers "$want" || die "kvmd did not come back after the restart with sign-in $SIGN_IN"
+    ok "kvmd is back; sign-in $SIGN_IN"
 fi
 
 # Firmware files outside kvmd live under rootfs/. apply-file.sh keeps the vendor
@@ -255,6 +427,20 @@ if [ -d "$HERE/../rootfs" ]; then
     done < "$TMPD/rootfslist"
     [ "$FAILED" -eq 0 ] || die "$FAILED file(s) failed to apply — the device keeps the vendor copy for those"
 fi
+
+# ---------------------------------------------------------------- 4. VNC
+echo
+echo "[4/5] VNC server (autostart via /etc/kvmd/user/scripts)"
+$SSH -n 'mkdir -p /etc/kvmd/user/scripts'
+$SCP "$HERE/S99kvmd-vnc" "root@$IP:/etc/kvmd/user/scripts/"
+$SSH -n 'chmod +x /etc/kvmd/user/scripts/S99kvmd-vnc
+      # A copy in /etc/init.d can never autostart (see header), so remove any.
+      [ -e /etc/init.d/S99kvmd-vnc ] && { /etc/init.d/S99kvmd-vnc stop >/dev/null 2>&1 || true; rm -f /etc/init.d/S99kvmd-vnc; }
+      mkdir -p /etc/kvmd/user && touch /etc/kvmd/user/vnc.enable
+      /etc/kvmd/user/scripts/S99kvmd-vnc restart >/dev/null 2>&1 || true'
+wait_for 60 vnc_listens \
+    && ok "running and listening on 5900" \
+    || no "5900 not listening; check: $SSH '/etc/kvmd/user/scripts/S99kvmd-vnc status'"
 
 # ---------------------------------------------------------------- 5. msd gadget
 echo
@@ -289,20 +475,21 @@ for spec in "443  Vue UI:https://$IP/" "8888 classic:https://$IP:8888/login/"; d
     code=$(curl -sk --max-time 10 -o /dev/null -w '%{http_code}' "${spec#*:}" 2>/dev/null || echo 000)
     [ "$code" = "200" ] && ok "${spec%%:*}  HTTP $code" || no "${spec%%:*}  HTTP $code"
 done
-banner=$(timeout 6 sh -c "exec 3<>/dev/tcp/$IP/5900 && head -c 11 <&3" 2>/dev/null || true)
+banner=$(python3 "$HERE/rfb-banner.py" "$IP" || true)
 case "$banner" in
     RFB*) ok "5900 VNC    $banner" ;;
     *)    no "5900 VNC    no RFB banner" ;;
 esac
+
+STATE=finished
+[ "$PROBLEMS" -eq 0 ] || die "finished, but $PROBLEMS check(s) marked ✗ above failed. Run this again, or undo everything with: $HERE/deprovision.sh $IP"
 
 cat <<EOF
 
 === done ===
   GL.iNet UI      https://$IP/
   classic PiKVM   https://$IP:8888/
-  VNC             $IP:5900   (VeNCrypt + your KVMD credentials;
-                              VNCAuth stays off until /etc/kvmd/vncpasswd has an entry)
+  VNC             $IP:5900   (sign in as admin with the web password)
 
-  Survives reboot: yes — verified.
   Undo everything: $HERE/deprovision.sh $IP
 EOF

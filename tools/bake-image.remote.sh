@@ -130,7 +130,7 @@ OV="$WORK/etc/kvmd/override.yaml"
 cp "$IN/override.yaml" "$OV"
 chmod 644 "$OV"
 cmp -s "$OV" "$IN/override.yaml" || die "override.yaml differs from staged input"
-grep -qE '^[[:space:]]+enabled:[[:space:]]+false' "$OV" \
+grep -qE '^[[:space:]]+enabled: false  # sign-in$' "$OV" \
     || die "override.yaml has no 'enabled: false' - the passwordless posture is missing"
 grep -qE '^[[:space:]]+forever:[[:space:]]+true' "$OV" \
     || die "override.yaml has no 'forever: true' - kvmd's streamer would never start (default since 2026-09-01)"

@@ -3,14 +3,16 @@
 #
 #   Usage:  ./tools/deprovision.sh <device-ip> [--keep-key]
 #
-# Restores the nginx config and override.yaml from the .orig backups the
-# provisioning took, stops and removes the VNC hook, reverts every patched kvmd
-# module back to the vendor .pyc, and (unless --keep-key) removes our SSH key.
-# Idempotent: safe to re-run.
+# Restores the nginx configs and override.yaml (the sign-in with it) from the
+# backups the provisioning took, stops and removes the VNC hook and app, reverts
+# every patched kvmd module and firmware file to the vendor's, and (unless
+# --keep-key) removes our SSH key and no other. Idempotent: safe to re-run.
+# Exits 1 when something could not be put back.
 #
 # It does NOT touch anything else on the device. In particular it leaves MSD
 # images, the front panel and the WoL list alone — those are on-demand state,
-# not things provisioning created.
+# not things provisioning created. The virtual-media link in the USB gadget
+# goes at the KVM's next restart.
 
 set -eu
 IP="${1:-}"
@@ -22,6 +24,9 @@ PUB="$HERE/../.ssh-glkvm/id_ed25519.pub"
 die() { echo "ERROR: $*" >&2; exit 1; }
 ok()  { printf '  \033[32m✓\033[0m %s\n' "$*"; }
 skip(){ printf '  - %s\n' "$*"; }
+bad() { PROBLEMS=$((PROBLEMS + 1)); printf '  ! %s\n' "$*"; }
+PROBLEMS=0
+RESTART=no
 
 [ -n "$IP" ] || die "usage: $0 <device-ip> [--keep-key]"
 echo "$IP" | grep -qE '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' || die "'$IP' is not a bare IPv4 address"
@@ -36,7 +41,7 @@ echo "=== deprovisioning $IP ==="
 $SSH true 2>/dev/null || die "cannot ssh to $IP"
 
 echo
-echo "[1/4] VNC"
+echo "[1/5] VNC"
 $SSH '
 if [ -e /etc/kvmd/user/scripts/S99kvmd-vnc ]; then
     /etc/kvmd/user/scripts/S99kvmd-vnc stop >/dev/null 2>&1 || true
@@ -50,29 +55,40 @@ rm -f /etc/kvmd/user/vnc.enable
 # only remove the dir if WE created it and it is now empty
 rmdir /etc/kvmd/user/scripts 2>/dev/null || true
 '
-$SSH 'netstat -ltn 2>/dev/null | grep -q ":5900"' && echo "  ! 5900 still listening" || ok "5900 closed"
+$SSH 'netstat -ltn 2>/dev/null | grep -q ":5900"' && bad "5900 still listening" || ok "5900 closed"
+VNC_APP=/usr/lib/python3.12/site-packages/kvmd/apps/vnc
+if $SSH "[ -f $VNC_APP/.glkvm-carried ]"; then
+    $SSH "rm -rf $VNC_APP /usr/bin/kvmd-vnc" && ok "VNC app removed (this firmware ships none)"
+fi
 
 echo
-echo "[2/4] override.yaml"
+echo "[2/5] override.yaml"
 if $SSH '[ -f /etc/kvmd/override.yaml.orig ]'; then
     $SSH 'cp /etc/kvmd/override.yaml.orig /etc/kvmd/override.yaml && rm -f /etc/kvmd/override.yaml.orig'
-    $SSH 'kvmd --dump-config >/dev/null 2>&1' && ok "restored, validates" || echo "  ! restored but validation failed"
+    $SSH 'kvmd --dump-config >/dev/null 2>&1' && ok "restored, validates" || bad "restored but validation failed"
+    RESTART=yes
 else
     skip "no .orig backup — leaving as-is"
 fi
 
 echo
-echo "[3/4] classic UI on 8888"
+echo "[3/5] classic UI on 8888"
 if $SSH '[ -f /etc/kvmd/nginx-kvmd.conf.orig ]'; then
     "$HERE/enable_classic_ui.sh" "$IP" --revert >/dev/null 2>&1 || true
-    $SSH 'grep -qE "^[[:space:]]*listen[[:space:]]+8888" /etc/kvmd/nginx-kvmd.conf' \
-        && echo "  ! 8888 still enabled" || ok "reverted"
+    if $SSH 'grep -qE "^[[:space:]]*listen[[:space:]]+8888" /etc/kvmd/nginx-kvmd.conf'; then
+        bad "8888 still enabled"
+    else
+        # .orig predates every edit to nginx-kvmd.conf; the template has its own copy.
+        $SSH 'cd /etc/kvmd && rm -f nginx-kvmd.conf.orig nginx-kvmd.conf.pre-h2off
+              [ ! -f nginx/nginx.conf.mako.pre-h2off ] || mv nginx/nginx.conf.mako.pre-h2off nginx/nginx.conf.mako'
+        ok "reverted"
+    fi
 else
     skip "no .orig backup — leaving as-is"
 fi
 
 echo
-echo "[4/4] patched kvmd modules"
+echo "[4/5] patched kvmd modules"
 # apply-module.sh --revert restores the vendor .pyc from the .pyc.orig it saved,
 # or deletes the file outright for a module the vendor image never had. A module
 # that was never applied has no marker and simply reports nothing to revert, so
@@ -98,14 +114,24 @@ else
     skip "no patches/ directory"
 fi
 
-if [ "$REVERTED" -gt 0 ]; then
+if [ "$REVERTED" -gt 0 ] || [ "$RESTART" = yes ]; then
     echo "      restarting kvmd ..."
     $SSH '/etc/init.d/S98kvmd restart >/dev/null 2>&1 || true'
     sleep 15
     $SSH 'python3 -c "import kvmd" 2>/dev/null' \
         && ok "kvmd imports cleanly on the vendor modules" \
-        || echo "  ! kvmd will not import — restore from a checkpoint"
+        || bad "kvmd will not import; restore from a checkpoint"
 fi
+
+echo
+echo "[5/5] firmware files"
+for f in $(cd "$HERE/.." && find rootfs -type f | sort); do
+    if $SSH "[ -f '/${f#rootfs/}.orig' ]"; then
+        "$HERE/apply-file.sh" "$IP" "$f" --revert >/dev/null && ok "reverted $f" || bad "could not revert $f"
+    else
+        skip "$f: not applied"
+    fi
+done
 
 if [ "$KEEP_KEY" = "--keep-key" ]; then
     echo
@@ -129,4 +155,5 @@ fi
 
 $SSH sync 2>/dev/null || true
 echo
+[ "$PROBLEMS" -eq 0 ] || die "$PROBLEMS thing(s) marked ! above could not be put back"
 echo "=== done ==="

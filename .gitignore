@@ -17,6 +17,8 @@ backups/
 # Python
 __pycache__/
 *.pyc
+# GL.iNet's own 1.10.0 bytecode, installed as is and checked against its hash list
+!carried/**/*.pyc
 venv/
 .venv/
 

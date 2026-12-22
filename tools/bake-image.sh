@@ -17,8 +17,8 @@
 # WHAT GOES INTO THE IMAGE (all applied to the vendor rootfs):
 #   * our firmware signing public key   (vendor's kept as public.raw.glinet)
 #   * classic PiKVM UI server block on :8888
-#   * tools/override.yaml.example as /etc/kvmd/override.yaml  -- NOTE this
-#     carries kvmd.auth.enabled: false (see the banner in that file) and
+#   * tools/override.yaml.example as /etc/kvmd/override.yaml, with the
+#     sign-in switched off (kvmd.auth.enabled: false) and
 #     kvmd.streamer.forever: true (kvmd's own streamer permanently on)
 #   * VNC autostart via /etc/kvmd/user/scripts (the only hook that runs)
 #   * every patch under patches/ that MANIFEST scopes to this firmware,
@@ -157,7 +157,7 @@ tr -d '\r' < "$HERE/uncomment-8888.awk"    > "$STAGE/in/uncomment-8888.awk"
 tr -d '\r' < "$HERE/nginx-h2-off.sh"       > "$STAGE/in/nginx-h2-off.sh"
 tr -d '\r' < "$HERE/nginx-gzip-off.sh"     > "$STAGE/in/nginx-gzip-off.sh"
 tr -d '\r' < "$HERE/nginx-aead-only.sh"    > "$STAGE/in/nginx-aead-only.sh"
-tr -d '\r' < "$HERE/override.yaml.example" > "$STAGE/in/override.yaml"
+tr -d '\r' < "$HERE/override.yaml.example" | sed 's/enabled: true  # sign-in$/enabled: false  # sign-in/' > "$STAGE/in/override.yaml"
 tr -d '\r' < "$HERE/S99kvmd-vnc"           > "$STAGE/in/S99kvmd-vnc"
 tr -d '\r' < "$HERE/S24glkvm-config"       > "$STAGE/in/S24glkvm-config"
 # Every patch, plus the manifest. The remote side decides which apply to the
@@ -191,7 +191,7 @@ GITDIRTY=$(git -C "$ROOT" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
     echo "glkvm-firmware bake $(date -u +%Y-%m-%dT%H:%M:%SZ) git=$GITREV dirty-files=$GITDIRTY"
     echo "base: $(basename "$VENDOR") sha256=$(sha256sum "$VENDOR" | cut -c1-16)"
     echo "contents: signing-key goodcloud-off carried-apps classic-ui-8888 http2-off-until-cve-2026-123007-fixed override.yaml streamer-forever vnc-autostart patches:MANIFEST ssh-authorized-keys $OCR_NOTE"
-    echo "auth: kvmd.auth.enabled=false (deliberate, temporary - see override.yaml banner)"
+    echo "auth: kvmd.auth.enabled=false (deliberate, temporary)"
     echo "streamer: kvmd.streamer.forever=true (default since 2026-09-01)"
     echo "revert: tools/deprovision.sh restores the .orig files shipped alongside"
 } > "$STAGE/in/manifest.txt"
