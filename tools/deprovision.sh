@@ -110,6 +110,9 @@ if [ -d "$HERE/../patches" ]; then
         fi
     done < "$TMPL"
     rm -f "$TMPL"
+    # "Not applied" and a dropped connection look the same above; this tells them apart.
+    LEFT=$($SSH 'find /usr/lib/python3.12/site-packages/kvmd \( -name "*.pyc.orig" -o -name "*.pyc.absent" \) | wc -l' || echo unknown)
+    [ "$LEFT" = 0 ] || bad "$LEFT patched module(s) still in place"
 else
     skip "no patches/ directory"
 fi

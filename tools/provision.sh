@@ -288,8 +288,8 @@ else
         && ok "enabled" || die "8888 still not live after enable_classic_ui.sh"
 fi
 
-# HTTP/2 stays off while the unit's nginx predates the CVE-2026-123007 fix
-# (Lewis, 2026-11-19). nginx-h2-off.sh leaves a fixed nginx alone. The live
+# HTTP/2 stays off while the unit's nginx predates the CVE-2026-123007 fix.
+# nginx-h2-off.sh leaves a fixed nginx alone. The live
 # config is nginx-kvmd.conf as is; the .mako is changed too so nothing that
 # renders it brings HTTP/2 back.
 NGX_VER=$($SSH 'nginx -v 2>&1' | sed -n 's|.*nginx/\([0-9][0-9.]*\).*|\1|p')
