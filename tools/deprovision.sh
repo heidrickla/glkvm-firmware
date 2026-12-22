@@ -38,7 +38,7 @@ else
 fi
 
 echo "=== deprovisioning $IP ==="
-$SSH true 2>/dev/null || die "cannot ssh to $IP"
+$SSH true 2>/dev/null || die "cannot sign in to $IP with this repository's key. If it was undone before, the key is gone and nothing is left to undo."
 
 echo
 echo "[1/5] VNC"
@@ -120,10 +120,16 @@ fi
 if [ "$REVERTED" -gt 0 ] || [ "$RESTART" = yes ]; then
     echo "      restarting kvmd ..."
     $SSH '/etc/init.d/S98kvmd restart >/dev/null 2>&1 || true'
-    sleep 15
-    $SSH 'python3 -c "import kvmd" 2>/dev/null' \
-        && ok "kvmd imports cleanly on the vendor modules" \
-        || bad "kvmd will not import; restore from a checkpoint"
+    sleep 3
+    LEFT=30
+    until case "$(curl --noproxy '*' -sk --max-time 10 -o /dev/null -w '%{http_code}' "https://$IP/api/auth/check")" in
+              200|401|403) true ;; *) false ;; esac; do
+        LEFT=$((LEFT - 1)); [ "$LEFT" -gt 0 ] || break
+        sleep 3
+    done
+    [ "$LEFT" -gt 0 ] \
+        && ok "kvmd answers on the vendor modules" \
+        || bad "kvmd does not answer; restore from a checkpoint"
 fi
 
 echo

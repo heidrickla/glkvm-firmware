@@ -139,7 +139,7 @@ case "$(api_code auth/check)" in
     *)       die "the KVM at $IP did not answer a sign-in check. Wait a minute and run this again." ;;
 esac
 
-SSH_OPTS="-i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=10 -o StrictHostKeyChecking=accept-new"
+SSH_OPTS="-i $KEY -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=30 -o StrictHostKeyChecking=accept-new"
 SSH="ssh $SSH_OPTS root@$IP"
 SCP="scp -q $SSH_OPTS"
 HAVE_SHELL=no
