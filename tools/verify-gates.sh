@@ -35,7 +35,8 @@ FIRED=0
 MISSED=0
 
 reset_copy() {
-    rm -rf "$WORK/tools" "$WORK/patches" "$WORK/firmware"
+    rm -rf "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware"
+    cp -r "$ROOT/carried" "$WORK/carried"
     cp -r "$ROOT/tools" "$WORK/tools"
     [ -d "$ROOT/patches" ] && cp -r "$ROOT/patches" "$WORK/patches"
     # fetch.sh and its hash list only; the images are gitignored and large.
@@ -53,9 +54,9 @@ reset_copy() {
 expect_fail() {
     _desc="$1"; shift
     reset_copy
-    _before=$(find "$WORK/tools" "$WORK/patches" "$WORK/firmware" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
+    _before=$(find "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
     "$@" >/dev/null 2>&1 || true
-    _after=$(find "$WORK/tools" "$WORK/patches" "$WORK/firmware" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
+    _after=$(find "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
 
     if [ "$_before" = "$_after" ]; then
         MISSED=$((MISSED + 1))
@@ -106,6 +107,14 @@ expect_fail "override.yaml.example loses kvmd.streamer.forever" \
 # like a firmware change. selftest must refuse the example in that state.
 expect_fail "override.yaml.example gains a second top-level kvmd: block" \
     sh -c 'printf "\nkvmd:\n    streamer:\n        forever: true\n" >> "$1"' _ "$WORK/tools/override.yaml.example"
+
+# Setup.
+expect_fail "override.yaml.example loses the sign-in line's marker" \
+    sed -i 's/  # sign-in$//' "$WORK/tools/override.yaml.example"
+expect_fail "provision.sh changes a KVM with nobody to ask" \
+    sed -i '/nobody to ask/d' "$WORK/tools/provision.sh"
+expect_fail "a carried VNC file is missing" \
+    rm -f "$WORK/carried/rm10-1.10.0/usr/lib/python3.12/site-packages/kvmd/apps/vnc/server.pyc"
 
 # Downloads that end up re-signed with our key or baked into the image.
 expect_fail "fetch.sh turns curl certificate checking off" \

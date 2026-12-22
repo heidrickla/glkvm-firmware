@@ -312,6 +312,28 @@ for caller in provision.sh deprovision.sh; do
     fi
 done
 
+# Setup: provision.sh and the bake both rewrite the one sign-in line.
+N=$(grep -c '^        enabled: true  # sign-in$' "$ROOT/tools/override.yaml.example")
+[ "$N" = 1 ] && pass "override.yaml.example has the one sign-in line, on" \
+    || fail "override.yaml.example has $N lines 'enabled: true  # sign-in', want 1 - the sign-in answer would not be written"
+# provision.sh refuses these before it contacts anything.
+# refuses <what> <text its message must hold> <arguments...>
+refuses() {
+    _what="$1"; _text="$2"; shift 2
+    if _out=$("$HERE/provision.sh" "$@" 2>&1 </dev/null); then fail "provision.sh accepts $_what"
+    else case "$_out" in
+        *"$_text"*) pass "provision.sh refuses $_what" ;;
+        *) fail "provision.sh refuses $_what for another reason: $_out" ;;
+    esac; fi
+}
+refuses "to change a KVM with nobody to ask" "nobody to ask" 192.0.2.1
+refuses "a hostname" "bare IPv4" kvm.local --yes
+refuses "a sign-in answer other than on or off" "on or off" 192.0.2.1 --yes --sign-in maybe
+
+# GL.iNet's dropped VNC and IPMI files must be in the tree and unchanged.
+CARRIED=$(cd "$ROOT/carried/rm10-1.10.0" 2>/dev/null && sha256sum -c ../rm10-1.10.0.sha256 2>/dev/null | grep -c ': OK$')
+floor "carried files matching their hash" "${CARRIED:-0}" "$(grep -c '' "$ROOT/carried/rm10-1.10.0.sha256")"
+
 # ---------------------------------------------------------------- downloads
 head_ "[5b] downloads are verified before use"
 

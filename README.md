@@ -6,22 +6,27 @@ Custom firmware and provisioning tools for the GL.iNet Comet Pro (GL-RM10) KVM: 
 
 ## Quick start
 
-Requirements: a GL-RM10 on firmware 1.10.x with root SSH, a POSIX shell, `ssh`, `curl` and Python 3 on your workstation. The tools refuse hostnames, so pass the unit's IP.
+You need a Comet Pro (GL-RM10) on firmware 1.10.x with its web password set, and a computer on the same network with `git`, `ssh`, `curl` and Python 3 (Linux, macOS, or Git Bash on Windows).
 
 ```sh
-./tools/provision.sh 192.0.2.15      # example address; use your unit's
+git clone https://github.com/heidrickla/glkvm-firmware
+cd glkvm-firmware
+./tools/provision.sh
 ```
 
-Expected result: every step prints `ok`, and the run ends with `=== done ===`, the GL.iNet UI at `https://<ip>/`, the classic PiKVM UI at `https://<ip>:8888/` and VNC at `<ip>:5900`.
+It asks for the KVM's IP address, its web password (hidden, used once) and whether to keep the KVM's sign-in on, which is the default. It then lists every change and waits for a yes. A first setup that fails puts the KVM back as it was.
 
-| Check | Command |
+The run ends with `=== done ===` and the addresses: the GL.iNet page at `https://<ip>/`, the classic PiKVM page at `https://<ip>:8888/` and VNC at `<ip>:5900`.
+
+| To | Run |
 | --- | --- |
-| Offline tooling checks (what CI runs) | `./tools/selftest.sh --ci` |
-| Read-only checks against a unit | `./tools/selftest.sh --with-device <ip>` |
-| Prove the checks can fail | `./tools/verify-gates.sh` |
-| Undo everything | `./tools/deprovision.sh <ip> [--keep-key]` |
+| Update, or repair after a firmware flash | `./tools/provision.sh <ip>` again; it keeps your answers |
+| Turn the KVM's sign-in off or on | `./tools/provision.sh <ip> --sign-in off` (or `on`) |
+| Set up without questions | `./tools/provision.sh <ip> --yes --password-file <file>` (the file's first line is the password) |
+| Put GL.iNet's files back and remove this computer's key | `./tools/deprovision.sh <ip>` |
+| Check a unit without changing it | `./tools/selftest.sh --with-device <ip>` |
 
-Setup failure to expect first: `provision.sh` cannot log in because the unit has no SSH key. Install yours (`tools/flash.sh <ip> <image> --from-vault --check` proves the login; the manual route is below), then rerun.
+The first failure to expect is `the KVM refused the password`. Sign in at `https://<ip>/` to check it. With two-factor sign-in on, type the 6-digit code right after the password. If the key cannot be added this way, [add it by hand](docs/ssh-key.md).
 
 ## What it provides
 
@@ -40,29 +45,16 @@ Setup failure to expect first: `provision.sh` cannot log in because the unit has
 | Checkpoints | `tools/checkpoint.sh`, `drift.sh` and `restore-checkpoint.sh` snapshot, diff and roll back site-packages and `/etc/kvmd` |
 | HTTP/2 off | `:443` and `:8888` while the unit's nginx predates the CVE-2026-123007 fix (1.31.9 / 1.30.7); a fixed nginx keeps `http2 on` |
 | Custom images | `tools/bake-image.sh` builds a signed image with provisioning inside; `tools/flash.sh` flashes it |
-| Auth | off on the LAN (`kvmd.auth.enabled: false`), so Redfish and the API need no credentials; keep the unit on a trusted segment |
+| Sign-in | on, as GL.iNet ships it; `--sign-in off` opens the pages, API and Redfish to everyone on the network. An image from `bake-image.sh` has it off |
 
 ## Provisioning
 
-`provision.sh` is idempotent, verifies every step and refuses hostnames (mDNS can hit the wrong unit). It also installs everything under `patches/` and `rootfs/`, then restarts kvmd once for the batch.
+`provision.sh` is idempotent, verifies every step and refuses hostnames (mDNS can hit the wrong unit). It installs everything under `patches/` and `rootfs/`, then restarts kvmd once for the batch. On firmware without kvmd's VNC app (1.10.3), it adds GL.iNet's own from `carried/`.
 
-- `/etc/kvmd/override.yaml` is validated with `kvmd --dump-config` before it is kept; the original is restored if validation fails.
-- It **aborts** if the device's `override.yaml` holds settings the repo copy does not, and lists them. Pass `--force` to overwrite anyway.
-- `deprovision.sh` restores the `.orig` backups and reverts each patched module to its vendor `.pyc`.
-
-### SSH key
-
-The units run dropbear with no key configured, and the web UI has no SSH-key field. `tools/flash.sh` installs the key through the unit's own API; by hand, from the browser console while logged into the KVM UI (no password is handled by any tooling):
-
-```js
-(async () => {
-  const key = '<paste .ssh-glkvm/id_ed25519.pub here>';
-  const p = await fetch('/api/system/ssh_key', {method:'POST', body: key + '\n'});
-  console.log(p.status, await p.text());
-})()
-```
-
-`POST /api/system/ssh_key` **overwrites** `authorized_keys`. The keypair lives in `.ssh-glkvm/` (gitignored); regenerate it with `ssh-keygen -t ed25519 -N "" -f .ssh-glkvm/id_ed25519`.
+- The SSH key is `.ssh-glkvm/id_ed25519` in this folder, made on the first run and kept after that. The KVM's API replaces its whole key list, so the keys already there are read first and sent back with it.
+- `/etc/kvmd/override.yaml` is validated with `kvmd --dump-config` before it is kept; the previous one is restored if validation fails.
+- It stops before changing anything else if the KVM's `override.yaml` holds settings the repo copy does not, and lists them. Pass `--force` to overwrite anyway.
+- `deprovision.sh` restores GL.iNet's files from the copies kept on the KVM. `--keep-key` leaves this computer's SSH key.
 
 ## The one trap worth knowing
 
@@ -108,8 +100,8 @@ key currently installed on the device is GL.iNet's. After that, ours is in place
 GL.iNet's updater backs up the old unit's `override.yaml`, `/etc/kvmd/user`,
 `/root/.ssh`, shadow and hostname and restores them on the first boot. Our
 image's `S24glkvm-config` then re-applies our override, SSH key and VNC hook
-on top. Install our SSH key on a stock unit *before* flashing it
-(`flash.sh --from-vault` does, through the unit's own API).
+on top. Run `provision.sh` on a stock unit *before* flashing it: that
+puts the SSH key on.
 
 ## Supporting machine
 
@@ -158,8 +150,8 @@ See [docs/development.md](docs/development.md) for the checks to run before a ch
 ## License
 
 MIT for this repository's own code and documentation ([LICENSE](LICENSE)).
-Third-party material keeps its own terms: `patches/kvmd` is GL.iNet's GPLv3
-fork of PiKVM's `kvmd`, `contrib/tigervnc-windows-h264` is TigerVNC
+Third-party material keeps its own terms: `patches/kvmd` and `carried/` are GL.iNet's GPLv3
+fork of PiKVM's `kvmd` (source: [gl-inet/glkvm](https://github.com/gl-inet/glkvm)), `contrib/tigervnc-windows-h264` is TigerVNC
 (GPL-2.0-or-later), `extracted/` holds configuration files from GL.iNet's
 firmware image, and `wheels/` carries prebuilt aarch64 wheels and Ubuntu arm64
 libraries under their upstream licenses.
