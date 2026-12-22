@@ -21,7 +21,7 @@
 # has one shell layer and sends every remote script as a quoted heredoc.
 #
 # --from-vault reads KVMD-HT-USER / KVMD-HT-PASSWORD from the OpenBao mirror
-# on 192.0.2.161 via `sudo openbao-get`, which prints one value to stdout.
+# on $GLKVM_VAULT_HOST (user@host) via `sudo openbao-get`, which prints one value to stdout.
 # The values travel pipe-to-pipe and are never echoed, logged or put on argv.
 #
 # THE VALUE NEVER APPEARS IN OUTPUT. Lengths, booleans and the hash scheme are
@@ -33,7 +33,7 @@ IP="${1:-}"
 MODE="${2:-}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 KEY="$HERE/../.ssh-glkvm/id_ed25519"
-VAULT_HOST="claude@192.0.2.161"
+VAULT_HOST="${GLKVM_VAULT_HOST:-}"
 PROJECT="glkvm"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -51,6 +51,7 @@ chmod 600 "$TMP" 2>/dev/null || true
 trap 'rm -f "$TMP"' EXIT INT TERM
 
 if [ "$MODE" = "--from-vault" ]; then
+    [ -n "$VAULT_HOST" ] || die "--from-vault needs GLKVM_VAULT_HOST=user@host"
     for k in KVMD-HT-USER KVMD-HT-PASSWORD; do
         # One value per call, straight into the temp file, CR stripped in case
         # anything upstream ever runs through a Windows pipe.

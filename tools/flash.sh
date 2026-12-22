@@ -7,14 +7,15 @@
 #                 Pulls the login from OpenBao project glkvm -- per-unit names
 #                 first (KVMD-HT-USER-13 / KVMD-HT-PASSWORD-13 for
 #                 192.0.2.13), then the shared KVMD-HT-USER / KVMD-HT-PASSWORD
-#                 (.15's) -- sends it as headers, and installs our SSH key
-#                 through the unit's own API before the preflight.
+#                 -- sends it as headers, and installs our SSH key through
+#                 the unit's own API before the preflight. GLKVM_VAULT_HOST
+#                 names the vault host, as ssh takes it (user@host).
 #   --check       stop after proving the login and reporting whether a shell
 #                 exists; changes nothing on the unit.
 #
 # THIS IS THE IRREVERSIBLE STEP. It wipes the overlay (`updateEngine --n`),
 # which is every change ever made on the running unit that is not inside the
-# image. Only run it on a unit Lewis has named, with an image the device has
+# image. Only run it on a unit you mean to erase, with an image the device has
 # already accepted through `check_image_validity` and `fwtools verify`.
 #
 # What happens, in order, on the device's own API (measured against the
@@ -71,8 +72,8 @@ API="https://$IP/api"
 # ---------------------------------------------------------------- credentials
 # A stock unit has kvmd authentication on and none of our keys, so every API
 # call needs the login and the preflight has no shell. --from-vault pulls
-# KVMD-HT-USER / KVMD-HT-PASSWORD from the OpenBao mirror on 192.0.2.161 via
-# `sudo openbao-get` and hands them to curl through a mode-600 config file:
+# KVMD-HT-USER / KVMD-HT-PASSWORD from the OpenBao mirror on
+# $GLKVM_VAULT_HOST via `sudo openbao-get` and hands them to curl through a mode-600 config file:
 # never on argv, never in output. A leak means a rotation.
 CURLCFG=$(mktemp 2>/dev/null) || CURLCFG="${TMPDIR:-/tmp}/flash.$$"
 chmod 600 "$CURLCFG" 2>/dev/null || true
@@ -80,9 +81,10 @@ trap 'rm -f "$CURLCFG"' EXIT INT TERM
 : > "$CURLCFG"
 HAVE_CREDS=no
 if [ "$FROM_VAULT" = "yes" ]; then
-    vget() { ssh -n -o BatchMode=yes -o ConnectTimeout=10 claude@192.0.2.161 "sudo openbao-get glkvm $1" 2>/dev/null; }
+    [ -n "${GLKVM_VAULT_HOST:-}" ] || die "--from-vault needs GLKVM_VAULT_HOST=user@host"
+    vget() { ssh -n -o BatchMode=yes -o ConnectTimeout=10 "$GLKVM_VAULT_HOST" "sudo openbao-get glkvm $1" 2>/dev/null; }
     # Per-unit names first (KVMD-HT-USER-13 for 192.0.2.13), then the shared
-    # pair, which is .15's login. Only the NAME that matched is printed.
+    # pair. Only the NAME that matched is printed.
     octet=${IP##*.}
     u=""; p=""; used=""
     for suffix in "-$octet" ""; do

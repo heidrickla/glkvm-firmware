@@ -127,8 +127,8 @@ PY
 BASEID=$(sha256sum "$SQFS" | cut -c1-12)
 BAKE="bake/$BASEID"
 
-SSH="ssh -i $VMKEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new claude@$VM"
-$SSH -n true 2>/dev/null || die "cannot ssh to claude@$VM"
+SSH="ssh -i $VMKEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new ${GLKVM_BUILD_USER:-claude}@$VM"
+$SSH -n true 2>/dev/null || die "cannot ssh to ${GLKVM_BUILD_USER:-claude}@$VM"
 $SSH -n 'command -v mksquashfs >/dev/null && command -v unsquashfs >/dev/null' \
     || die "build VM lacks squashfs-tools"
 ok "build VM reachable with squashfs-tools"

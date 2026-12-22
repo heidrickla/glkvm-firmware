@@ -1,0 +1,10 @@
+# The checks a change passes before it is committed; CI runs the same two.
+# They need shellcheck, and Python 3 with PyYAML, on the path.
+
+[[gate]]
+name = "selftest"
+command = ["sh", "-c", "./tools/selftest.sh --ci"]
+
+[[gate]]
+name = "shellcheck"
+command = ["sh", "-c", "shellcheck -S warning -e SC2029 tools/*.sh"]

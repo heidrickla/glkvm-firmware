@@ -128,7 +128,7 @@ install)
     [ "${1:-}" = "--vm" ] && VM="${2:-}"
     if [ ! -f "$PAYLOAD" ]; then
         [ -n "$VM" ] || die "no $PAYLOAD - pass --vm <build-vm-ip> to fetch it"
-        VSSH="ssh -i $VMKEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new claude@$VM"
+        VSSH="ssh -i $VMKEY -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=accept-new ${GLKVM_BUILD_USER:-claude}@$VM"
         $VSSH -n true 2>/dev/null || die "cannot ssh to build VM $VM"
         if ! $VSSH -n 'test -s ~/ocr/ocr-payload.tar.gz'; then
             echo ">> resolving the tesseract package closure on $VM"
