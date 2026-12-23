@@ -146,9 +146,10 @@ if command -v "$PY" >/dev/null 2>&1; then
             try "compile patches/$(printf '%s' "$p" | sed 's|.*/patches/||')" "$PY" -m py_compile "$p"
         done < "$TMPD/patches"
         # If patches/ exists at all it must hold every module we ship:
-        # export, info/__init__, info/health, ocr, api/streamer, vnc/__init__,
-        # vnc/server, atx/glatx.
-        floor "patched modules" "$NPATCH" 8
+        # export, info/__init__, info/health, ocr, api/streamer, api/repeater,
+        # vnc/__init__, vnc/server, atx/glatx, hid/otg/device.
+        floor "patched modules" "$NPATCH" 10
+        try "patched modules behave (tools/tests/test_modules.py)" "$PY" "$HERE/tests/test_modules.py"
     else
         fail "patches/ is missing - provision.sh would apply nothing and still report success"
     fi
@@ -329,6 +330,48 @@ refuses() {
 refuses "to change a KVM with nobody to ask" "nobody to ask" 192.0.2.1
 refuses "a hostname" "bare IPv4" kvm.local --yes
 refuses "a sign-in answer other than on or off" "on or off" 192.0.2.1 --yes --sign-in maybe
+
+# The web page additions: one line in, the same line out, and nothing on a page
+# whose shape is unknown.
+WEB="$TMPD/glweb"; mkdir -p "$WEB"
+printf '<html>\n    <head>\n      <title>GLKVM</title>\n    </head>\n    <body></body>\n</html>\n' > "$WEB/index.html"
+cp "$WEB/index.html" "$TMPD/vendor.html"
+echo "// an older version" | "$HERE/webui-extras.sh" install "$WEB" >/dev/null
+"$HERE/webui-extras.sh" install "$WEB" < "$ROOT/webui/glkvm-extras.js" >/dev/null
+HASH=$(md5sum < "$ROOT/webui/glkvm-extras.js" | cut -c1-8)
+if [ "$(grep -c "glkvm-extras.js?v=$HASH\"></script>" "$WEB/index.html")" = 1 ] \
+        && cmp -s "$WEB/glkvm-extras.js" "$ROOT/webui/glkvm-extras.js"; then
+    pass "webui-extras.sh replaces an older version and leaves one line"
+else
+    fail "webui-extras.sh did not leave exactly one line for glkvm-extras.js"
+fi
+"$HERE/webui-extras.sh" remove "$WEB" >/dev/null
+if cmp -s "$WEB/index.html" "$TMPD/vendor.html" && [ ! -e "$WEB/glkvm-extras.js" ]; then
+    pass "webui-extras.sh remove gives the vendor page back"
+else
+    fail "webui-extras.sh remove left something behind"
+fi
+printf '<html><head></head></html>\n' > "$WEB/index.html"; cp "$WEB/index.html" "$TMPD/vendor.html"
+if "$HERE/webui-extras.sh" install "$WEB" < "$ROOT/webui/glkvm-extras.js" >/dev/null 2>&1 \
+        || ! cmp -s "$WEB/index.html" "$TMPD/vendor.html" || [ -e "$WEB/glkvm-extras.js" ]; then
+    fail "webui-extras.sh changed a page it does not know"
+else
+    pass "webui-extras.sh leaves a page it does not know alone"
+fi
+
+# With SSH switched off, a start of the SSH server must do nothing.
+SSHCONF="$TMPD/ssh.conf"
+sed "s|/etc/kvmd/user/ssh.conf|$SSHCONF|; s|start-stop-daemon|echo RAN|; s|/etc/dropbear|$TMPD/dropbear|g" \
+    "$ROOT/rootfs/etc/init.d/S50dropbear" > "$TMPD/S50"
+for want in 0:off 1:on none:on; do
+    rm -f "$SSHCONF"; [ "${want%:*}" = none ] || echo "enabled=${want%:*}" > "$SSHCONF"
+    if sh "$TMPD/S50" start 2>&1 | grep -q RAN; then got=on; else got=off; fi
+    if [ "$got" = "${want#*:}" ]; then
+        pass "S50dropbear with enabled=${want%:*}: $got"
+    else
+        fail "S50dropbear with enabled=${want%:*}: $got, want ${want#*:}"
+    fi
+done
 
 # GL.iNet's dropped VNC and IPMI files must be in the tree and unchanged.
 CARRIED=$(cd "$ROOT/carried/rm10-1.10.0" 2>/dev/null && sha256sum -c ../rm10-1.10.0.sha256 2>/dev/null | grep -c ': OK$')
@@ -613,6 +656,19 @@ else
         else
             skip "no python interpreter - the VNC regressions were NOT run"
         fi
+
+        # The SSH switch answers, and the WiFi API checks a static address. No
+        # network name is sent, so no firmware acts on the second request.
+        _ssh_api=$(curl -sk --max-time 10 "https://$DEVICE/api/system/ssh_status" 2>/dev/null | tr -d ' \n')
+        case "$_ssh_api" in
+            *'"running":true'*) pass "the SSH switch reports SSH running" ;;
+            *) fail "no SSH switch on $DEVICE - api/export.py patch missing? ($_ssh_api)" ;;
+        esac
+        _wifi=$(curl -sk --max-time 10 -H 'Content-Type: application/json' -d '{"ip":"x"}' "https://$DEVICE/api/repeater/connect" 2>/dev/null)
+        case "$_wifi" in
+            *"ip must be an IPv4 address"*) pass "the WiFi API refuses an address that is not one" ;;
+            *) fail "the WiFi API does not check addresses - api/repeater.py patch missing?" ;;
+        esac
 
         # The live H.264 rate must not be 0. GL.iNet's "Auto" preset pushes
         # h264_bitrate=0, ustreamer goes to "REMB auto" and sends nothing until

@@ -49,6 +49,8 @@ Put its script in `/etc/kvmd/user/scripts/`, named `S` and two digits. `S99custo
 
 - The unit's clock runs at UTC+6. Convert before matching lines in `kvmd.log` to local time.
 - Firmware 1.10.0 wants a password of 10 to 63 characters with an uppercase letter, a lowercase letter, a digit and a symbol.
+- An image holds the `patches/` modules but not `rootfs/` or `webui/`: run `provision.sh` after a flash.
+- GL.iNet's 1.11.0 beta starts with SSH off unless `/etc/kvmd/user/ssh.conf` says `enabled=1`. `provision.sh` writes that file, and a flash keeps it.
 - Vendor images are named `glkvm-RM10-<version>-<build>.img`.
 
 ## Layout
@@ -58,6 +60,7 @@ Put its script in `/etc/kvmd/user/scripts/`, named `S` and two digits. `S99custo
 | `tools/` | the scripts, `override.yaml.example`, and the probes that measure VNC, memory and the USB gadget |
 | `patches/` | changed kvmd modules in the layout of site-packages; each carries a banner saying what it changes and why, and `MANIFEST` names the firmware each applies to |
 | `rootfs/` | changed firmware files outside kvmd; the banner names the vendor file's MD5, which `apply-file.sh` checks before installing |
+| `webui/` | `glkvm-extras.js`, which adds phone gestures, the free-space check and the SSH switch to GL.iNet's page; `tools/apply-webui.sh <ip>` installs it and `--revert` removes it |
 | `carried/` | GL.iNet files that a newer base dropped (kvmd's VNC and IPMI apps from 1.10.0), with a hash list |
 | `contrib/` | the TigerVNC decoder fix, its regression test and build notes |
 | `baseline/` | the state of a unit before any change |

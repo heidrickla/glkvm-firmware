@@ -136,6 +136,11 @@ if [ -d "$HERE/../patches" ]; then
 else
     note "no patches/ directory"
 fi
+WEBUI=$("$HERE/apply-webui.sh" "$IP" --status </dev/null || echo unknown)
+case "$WEBUI" in
+    current) ok "web page additions  (current)" ;;
+    *)       bad "web page additions  - $WEBUI"; DRIFT=1 ;;
+esac
 
 # ------------------------------------------------------------ 2. /etc/kvmd
 echo

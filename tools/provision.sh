@@ -20,7 +20,8 @@
 # WHAT THIS DOES
 #   1. Classic PiKVM UI on :8888   (uncomments a server block GL.iNet ships disabled)
 #   2. /etc/kvmd/override.yaml     (sign-in, permanent streamer, VNC settings)
-#   3. Patched kvmd modules        (everything under patches/, via apply-module.sh)
+#   3. Patched kvmd modules        (everything under patches/, via apply-module.sh),
+#      firmware files (rootfs/) and the web page additions (webui/)
 #   4. VNC autostart               (via GL.iNet's OWN user-scripts hook, see below)
 #   5. Virtual media               (links mass storage into the USB gadget)
 #
@@ -426,6 +427,16 @@ if [ -d "$HERE/../rootfs" ]; then
         fi
     done < "$TMPD/rootfslist"
     [ "$FAILED" -eq 0 ] || die "$FAILED file(s) failed to apply — the device keeps the vendor copy for those"
+fi
+
+# GL.iNet's 1.11.0 beta leaves SSH off when this file is missing.
+$SSH -n '[ -f /etc/kvmd/user/ssh.conf ] || { mkdir -p /etc/kvmd/user && echo enabled=1 > /etc/kvmd/user/ssh.conf; }'
+
+if out=$("$HERE/apply-webui.sh" "$IP" 2>&1 </dev/null); then
+    ok "web page: phone gestures and the SSH switch"
+else
+    no "web page additions failed"
+    printf '%s\n' "$out" | sed 's/^/          /' | head -6
 fi
 
 # ---------------------------------------------------------------- 4. VNC

@@ -142,6 +142,13 @@ for f in $(cd "$HERE/.." && find rootfs -type f | sort); do
     fi
 done
 
+if [ "$("$HERE/apply-webui.sh" "$IP" --status </dev/null || echo unknown)" = absent ]; then
+    skip "web page additions: not applied"
+else
+    "$HERE/apply-webui.sh" "$IP" --revert >/dev/null </dev/null \
+        && ok "removed the web page additions" || bad "could not remove the web page additions"
+fi
+
 if [ "$KEEP_KEY" = "--keep-key" ]; then
     echo
     skip "SSH key kept (--keep-key)"

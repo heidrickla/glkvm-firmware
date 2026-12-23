@@ -35,8 +35,8 @@ FIRED=0
 MISSED=0
 
 reset_copy() {
-    rm -rf "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware"
-    cp -r "$ROOT/carried" "$WORK/carried"
+    rm -rf "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" "$WORK/rootfs" "$WORK/webui"
+    cp -r "$ROOT/carried" "$ROOT/rootfs" "$ROOT/webui" "$WORK/"
     cp -r "$ROOT/tools" "$WORK/tools"
     [ -d "$ROOT/patches" ] && cp -r "$ROOT/patches" "$WORK/patches"
     # fetch.sh and its hash list only; the images are gitignored and large.
@@ -54,9 +54,9 @@ reset_copy() {
 expect_fail() {
     _desc="$1"; shift
     reset_copy
-    _before=$(find "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
+    _before=$(find "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" "$WORK/rootfs" "$WORK/webui" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
     "$@" >/dev/null 2>&1 || true
-    _after=$(find "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
+    _after=$(find "$WORK/tools" "$WORK/patches" "$WORK/carried" "$WORK/firmware" "$WORK/rootfs" "$WORK/webui" -type f 2>/dev/null | sort | xargs md5sum 2>/dev/null | md5sum)
 
     if [ "$_before" = "$_after" ]; then
         MISSED=$((MISSED + 1))
@@ -147,6 +147,20 @@ expect_fail "nginx-h2-off.sh stops checking what is left on" \
     sed -i 's/if left=$(h2_on "$conf"); then/if false; then/' "$WORK/tools/nginx-h2-off.sh"
 expect_fail "nginx-h2-off.sh accepts an unreadable version" \
     sed -i 's/return 2 ;;/:;;/' "$WORK/tools/nginx-h2-off.sh"
+
+# Behaviour of the patched modules, the SSH switch and the web page additions.
+expect_fail "the WiFi API passes an address on unchecked" \
+    sed -i '/data = _checked_static_config(data)/d' "$WORK/patches/kvmd/apps/kvmd/api/repeater.py"
+expect_fail "a sleeping computer gets the automatic key release" \
+    sed -i 's/may_wake = not isinstance(event, ClearEvent)/may_wake = True/' "$WORK/patches/kvmd/plugins/hid/otg/device.py"
+expect_fail "a held-back release is never written" \
+    sed -i 's/if retries > 0 and (may_wake or not self.__is_host_asleep())/if retries > 0 and may_wake/' "$WORK/patches/kvmd/plugins/hid/otg/device.py"
+expect_fail "the SSH switch accepts a request another site can send" \
+    sed -i 's/if req.content_type != "application\/json":/if False:/' "$WORK/patches/kvmd/apps/kvmd/api/export.py"
+expect_fail "S50dropbear starts SSH although it is switched off" \
+    sed -i '/^\t\treturn 0$/d' "$WORK/rootfs/etc/init.d/S50dropbear"
+expect_fail "webui-extras.sh does not replace an older version" \
+    sed -i 's/^    grep -v .* "$INDEX" | sed /    cat "$INDEX" | sed /' "$WORK/tools/webui-extras.sh"
 
 # A commit with a Co-Authored-By trailer must be refused. The copy has no
 # .git, so point selftest at a throwaway repo holding one such commit.

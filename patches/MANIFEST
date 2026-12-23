@@ -17,6 +17,7 @@
 # VERSION strings seen so far:
 #   rm10rc-1.8.1-release1-6-gfa876ddece     (as shipped on the three units)
 #   rm10-1.10.0-beta1-3-gbe73e30c64         (the provisioned image)
+#   rm10-1.10.1-release2-dirty              (what the 1.10.3 release calls itself)
 
 kvmd/apps/kvmd/api/export.py        *
 kvmd/apps/kvmd/info/__init__.py     rm10rc-1.8.*
@@ -24,5 +25,7 @@ kvmd/apps/kvmd/info/health.py       rm10rc-1.8.*
 kvmd/apps/kvmd/ocr.py               rm10-1.10.*
 kvmd/apps/kvmd/api/streamer.py      rm10-1.10.*
 kvmd/plugins/atx/glatx.py           rm10-1.10.*
+kvmd/plugins/hid/otg/device.py      rm10-1.10.*
+kvmd/apps/kvmd/api/repeater.py      rm10-1.10.1*
 kvmd/apps/vnc/__init__.py           rm10-1.10.*
 kvmd/apps/vnc/server.py             rm10-1.10.*
