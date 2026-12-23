@@ -42,6 +42,7 @@ The first failure to expect is `the KVM refused the password`. Sign in at `https
 | Virtual media | `tools/msd.sh` uploads, attaches and detaches an ISO; the web page refuses an image larger than the free space before sending it |
 | Phone gestures | on the web page's video: tap to click, hold and drag, two fingers to scroll, two-finger tap for a right click |
 | SSH switch | Settings > Security in the web page turns the KVM's SSH server off and on, and the choice survives a restart |
+| Sleeping computers | opening or closing the web page no longer wakes the computer; a key or a mouse movement still does |
 | WiFi setup check | the WiFi API accepts only IP addresses as a static address, which GL.iNet fixed after 1.10.3 |
 | EDID | `tools/edid.sh` lists, gets and sets the EDID the unit presents, GL.iNet presets included (4K30) |
 | Front LCD | `tools/panel.sh` draws on the 456x180 panel in GL.iNet's own style |
