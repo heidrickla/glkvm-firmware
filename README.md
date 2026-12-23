@@ -42,8 +42,7 @@ The first failure to expect is `the KVM refused the password`. Sign in at `https
 | Virtual media | `tools/msd.sh` uploads, attaches and detaches an ISO; the web page refuses an image larger than the free space before sending it |
 | Phone gestures | on the web page's video: tap to click, hold and drag, two fingers to scroll, two-finger tap for a right click |
 | SSH switch | Settings > Security in the web page turns the KVM's SSH server off and on, and the choice survives a restart |
-| Sleeping computers | opening or closing the web page no longer wakes the computer; a key or a mouse movement still does |
-| WiFi setup check | the WiFi API accepts only IP addresses as a static address. GL.iNet's 1.10.3 passes any text to a root shell |
+| WiFi setup check | the WiFi API accepts only IP addresses as a static address, which GL.iNet fixed after 1.10.3 |
 | EDID | `tools/edid.sh` lists, gets and sets the EDID the unit presents, GL.iNet presets included (4K30) |
 | Front LCD | `tools/panel.sh` draws on the 456x180 panel in GL.iNet's own style |
 | Checkpoints | `tools/checkpoint.sh`, `drift.sh` and `restore-checkpoint.sh` snapshot, diff and roll back site-packages and `/etc/kvmd` |
@@ -58,7 +57,7 @@ The first failure to expect is `the KVM refused the password`. Sign in at `https
 - The SSH key is `.ssh-glkvm/id_ed25519` in this folder, made on the first run and kept after that. The KVM's API replaces its whole key list, so the keys already there are read first and sent back with it.
 - `/etc/kvmd/override.yaml` is validated with `kvmd --dump-config` before it is kept; the previous one is restored if validation fails.
 - It stops before changing anything else if the KVM's `override.yaml` holds settings the repo copy does not, and lists them. Pass `--force` to overwrite anyway.
-- Every script here except the API ones uses SSH. If SSH is switched off, turn it on in the web page first.
+- The scripts reach the KVM over SSH. If SSH is switched off, turn it on in the web page first.
 - `deprovision.sh` restores GL.iNet's files from the copies kept on the KVM. `--keep-key` leaves this computer's SSH key.
 
 ## Documentation
