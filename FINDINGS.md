@@ -1798,7 +1798,17 @@ gained since the first run.
 
 [measured] The direct panel input advertises 2560 × 1440 at 119.998 Hz with a 497.75 MHz pixel clock. The KVM input advertises a 300 MHz maximum clock. GNOME accepted the current pair and rejected the direct panel’s 120 Hz timing on the KVM output during verification. No EDID was written.
 
-[source] The [LT86102SXE splitter](https://www.lontiumsemi.com/UploadFiles/pdf/LT86102SXE_Brief.pdf) and [LT6911C receiver](https://www.lontiumsemi.com/UploadFiles/2022-10/LT6911C_Brief_R1.3.pdf) each specify 3.4 Gbit/s per TMDS channel. That timing needs 4.98 Gbit/s per channel for ordinary 8-bit RGB. Even the active pixels alone need 4.42 Gbit/s. The splitter’s 4:2:0 mode does not establish end-to-end support. Neither EDID advertises a 4:2:0 1440p120 mode. See [GL.iNet’s refresh rate guidance](https://docs.gl-inet.com/kvm/en/faq/how_to_set_edid_for_glkvm/).
+[source] The [LT86102SXE splitter](https://www.lontiumsemi.com/UploadFiles/pdf/LT86102SXE_Brief.pdf) and [LT6911C receiver](https://www.lontiumsemi.com/UploadFiles/2022-10/LT6911C_Brief_R1.3.pdf) each specify 3.4 Gbit/s per TMDS channel. That timing needs 4.98 Gbit/s per channel for ordinary 8-bit RGB. Even the active pixels alone need 4.42 Gbit/s. The splitter’s 4:2:0 mode does not establish end-to-end support. Neither EDID advertises a 4:2:0 1440p120 mode. See [GL.iNet’s refresh rate guidance](https://docs.gl-inet.com/kvm/en/tutorials/how_to_set_edid_for_glkvm/).
+
+[measured] The driver’s mode table and signal detector answer different questions. All 15 table entries matched the running V4L2 device. The table lists 60 Hz for both 1080p and 1440p. In an offline test of the LT6911C timing routines from the matching 1.10.3 kernel (build ID `8806b3b5a3b849276a0aab3ce33df63f2434834c`), the detector reported synthetic 1440p inputs at 63, 64, 72, 75 and 120 Hz. It mapped 61 to 60. The dimension check rejected 2562 × 1440 and 4096 × 2160. This tests how the driver reports a signal once the chip has locked onto it.
+
+[measured] The selected KVM preset and the copy read back at the GPU both specify 48–75 Hz vertically, 30–114 kHz horizontally and a 300 MHz pixel clock limit. Offline copies with additional 1440p timings at 63, 64, 72 and 75 Hz decoded with valid checksums and no new conformance failures. The preset already includes a timing below 30 kHz. The GPU copy already has inconsistent image sizes and a missing video capability data block. With CVT reduced blanking v2, the 75 Hz test used 295.41 MHz, below the 297 MHz used by the earlier 4K30 test and the 1080p120 preset. The preferred mode stayed at 60 Hz.
+
+[measured] At 1440p60, `/proc/rkcif-mipi-lvds` showed four CSI-2 lanes and 16-bit `UYVY8_2X8`. The kernel reported 1,000 Mbit/s per lane. The encoder logged `src_fps=60, dst_fps=120` and the stream reported 60 fps.
+
+[source] Each 2560 × 1440 frame requires 58,982,400 bits on that capture link before overhead. At 75 fps that is 4.42 Gbit/s, above the current 4 Gbit/s. The driver lists faster link frequencies, but a menu entry gives no assurance the bridge would switch rates. At 120 fps it is 7.08 Gbit/s, above the 6 Gbit/s rating for four lanes at 1.5 Gbit/s each. Lowering HDMI color resolution alone leaves the capture requirement unchanged.
+
+[untested] The maximum stable 1440p refresh rate is unknown. For a physical test start with 63 Hz (246.65 MHz, 3.72 Gbit/s of active video) and a timed return to the working preset and mirror layout. Check the GPU timing, receiver lock, CSI lane rate, frame counts, errors and delivered frames separately. An EDID change reconnects the display.
 
 #### Earlier measurements on 1.10.0
 
