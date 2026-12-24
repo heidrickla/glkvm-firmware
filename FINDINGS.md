@@ -48,7 +48,7 @@ last resort, not the first.
 | --- | --- | --- |
 | Product | **GL-RM10 (Comet Pro)** | [measured] `/proc/gl-hw-info/model` = `rm10` |
 | SoC | **Rockchip RV1126B+, aarch64** | [measured] `RK_BUILD_INFO=rockchip_rv1126bp_gl_rm10`; `uname -m` = aarch64 |
-| Firmware | `rm10rc-1.8.1-release1-6-gfa876ddece` | [measured] `/etc/os-release` |
+| Firmware on `.15` | 1.10.3 | [measured] `/etc/version`, 2026-12-24. The Buildroot version in `/etc/os-release` still says `rm10-1.10.1-release2-dirty`. |
 | Kernel | Linux 6.1.141 SMP | [measured] `uname -a` |
 | kvmd | **4.82** | [measured] on-device — confirms the fork-point finding |
 | Init | buildroot `/etc/init.d/S<NN><name>` | [measured] from the unpacked rootfs |
@@ -56,17 +56,14 @@ last resort, not the first.
 | SSH | dropbear 2025.89, port 22 | [measured] banner on all three |
 | Python | 3.12, kvmd in `site-packages` | [source] `apply_to_glkvm.sh` |
 | rootfs | squashfs `/rom` ro + overlay rw | [measured] `overlay:/overlay on / ... upperdir=/userdata/overlay/upper` |
-| Capture bridge | **GSV1127X** | [source] `upgrade.py:876` maps `rm10rc` → GSV1127X |
-| HDMI loop-out | LT86102SXE splitter | [source] `main.yaml` pre/post-start cmds |
+| Capture bridge on `.15` | LT6911C | [measured] `/proc/rkcif-mipi-lvds` identifies `m00_f_lt6911c 1-002b` (2026-12-24) |
+| HDMI loop-out on `.15` | LT86102SXE splitter | [measured] `/sys/bus/i2c/devices/3-0038/name` and `hdmi_out` (2026-12-24) |
 | Streamer | `ustreamer` on `/dev/video0` | [source] `main.yaml` |
 
 Not OpenWrt, not plain buildroot — a GL.iNet hybrid. **Do not assume `uci` or
 `opkg` work.**
 
-On the capture bridge: `upgrade.py:876-881` maps `rm10rc`/`rm4pe` → GSV1127X,
-`rmq1` → GSV1127, and defaults to LT6911C. The device reports itself as
-`rm10rc`, so **these units take the GSV1127X path** — not the LT6911C that an
-RM1 would use.
+[source] `upgrade.py:876-881` selects GSV1127X for `rm10rc` and `rm4pe`, GSV1127 for `rmq1` and LT6911C by default. [measured] On `.15`, `/proc/gl-hw-info/model` reads `rm10`. Check this field and the live capture driver before choosing a bridge. The historical `rm10rc` prefix in a firmware version led us to the wrong device.
 
 ### Partition map [source]
 
@@ -1795,7 +1792,15 @@ all 18 checks pass, including `build-windows`, `Unit tests (Windows)` (the
 new gtest on Media Foundation) and a `build-all-disabled` job master had
 gained since the first run.
 
-### The resolution ceiling, and the EDID that sets it
+### HDMI timings and EDID presets
+
+[measured] 2026-12-24 on `.15`, firmware 1.10.3. Decoded all 15 profiles in `/etc/kvmd/edid.json`. Both 2560 × 1440 profiles top out at 59.951 Hz. `E1920x1080AOC` offers 1920 × 1080 at 120 Hz. The active file matches `E2560x1440`. The EDID read back at the GPU has different secondary timings, so check both ends. The GPU, `1-002b/real_resolution`, the capture driver and the KVM streamer agree on 2560 × 1440 at about 60 Hz. Both input and loop-out have signal.
+
+[measured] The direct panel input advertises 2560 × 1440 at 119.998 Hz with a 497.75 MHz pixel clock. The KVM input advertises a 300 MHz maximum clock. GNOME accepted the current pair and rejected the direct panel’s 120 Hz timing on the KVM output during verification. No EDID was written.
+
+[source] The [LT86102SXE splitter](https://www.lontiumsemi.com/UploadFiles/pdf/LT86102SXE_Brief.pdf) and [LT6911C receiver](https://www.lontiumsemi.com/UploadFiles/2022-10/LT6911C_Brief_R1.3.pdf) each specify 3.4 Gbit/s per TMDS channel. That timing needs 4.98 Gbit/s per channel for ordinary 8-bit RGB. Even the active pixels alone need 4.42 Gbit/s. The splitter’s 4:2:0 mode does not establish end-to-end support. Neither EDID advertises a 4:2:0 1440p120 mode. See [GL.iNet’s refresh rate guidance](https://docs.gl-inet.com/kvm/en/faq/how_to_set_edid_for_glkvm/).
+
+#### Earlier measurements on 1.10.0
 
 Lewis offered an 8K-capable monitor for tests. Measured instead of assumed:
 
@@ -1809,7 +1814,7 @@ Lewis offered an 8K-capable monitor for tests. Measured instead of assumed:
   down from 1920×1080, and CEA VICs 16/31/… — nothing above 1080p there.
   Windows records the monitor as `GLKVM [GLI]` with that preferred mode,
   which is why the host sits at 1440p60.
-- **GL.iNet ships 14 EDID presets** in `/etc/kvmd/edid.json`, including
+- The 1.10.0 build had 14 EDID presets in `/etc/kvmd/edid.json`, including
   `E3840x2160` "3840x2160/GLKVM/30Hz", 3440×1440/50, 2560×1600/50 and a
   120 Hz 1080p.
 - **4K30 works end to end** (Lewis away, displays extended, dead-man revert
@@ -2178,7 +2183,7 @@ the RM10. The real list includes `S05async-commit.sh`, `S08overlayfs`,
 | Expectation (from RM1 images) | Reality on RM10 |
 | --- | --- |
 | `ipmitool` present | **ABSENT** — so Route 2's IPMI half has no on-device client |
-| LT6911C capture bridge | GSV1127X (`rm10rc` is in the cmd_map) |
+| LT6911C capture bridge | [measured] LT6911C on the tested `rm10`. The `rm10rc` entry describes a different model identifier. |
 | RV1126, armv7 | RV1126B+, **aarch64** |
 
 Everything structural — both front ends present, the commented 8888 block, the

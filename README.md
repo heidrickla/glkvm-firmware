@@ -44,7 +44,7 @@ The first failure to expect is `the KVM refused the password`. Sign in at `https
 | SSH switch | Settings > Security in the web page turns the KVM's SSH server off and on, and the choice survives a restart |
 | Sleeping computers | opening or closing the web page no longer wakes the computer; a key or a mouse movement still does |
 | WiFi setup check | the WiFi API accepts only IP addresses as a static address, which GL.iNet fixed after 1.10.3 |
-| EDID | `tools/edid.sh` lists, gets and sets the EDID the unit presents, GL.iNet presets included (4K30) |
+| EDID | `tools/edid.sh` reads and selects [display presets](FINDINGS.md#hdmi-timings-and-edid-presets), including 1080p120, 1440p60 and 4K30. Changing presets reconnects the display. |
 | Front LCD | `tools/panel.sh` draws on the 456x180 panel in GL.iNet's own style |
 | Checkpoints | `tools/checkpoint.sh`, `drift.sh` and `restore-checkpoint.sh` snapshot, diff and roll back site-packages and `/etc/kvmd` |
 | HTTP/2 guard | HTTP/2 is off on `:443` and `:8888` while the unit's nginx is older than 1.31.9 or 1.30.7, for CVE-2026-123007 |

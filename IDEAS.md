@@ -199,12 +199,9 @@ Display arbitrary content on the device. Entangled with ubus.
 
 ## Small builds on top of what we have
 
-### EDID spoofing
-`kvmd-edidconf` ships and `/etc/kvmd/switch-edid.hex` exists, but there is **no
-`/etc/kvmd/edid.json`** — an earlier draft of this file claimed otherwise and
-was wrong. EDID is managed through `/api/switch/edids/create|change|remove`,
-and `/api/switch` currently 404s (no switch hardware). Worth it to force a
-resolution, or make a headless server believe a display is attached.
+### EDID presets
+
+Implemented in `tools/edid.sh`. Use `list` to inspect the presets in `/etc/kvmd/edid.json` and `get` to read the active preset and signal. The RM10 uses `/api/upgrade/edid`. Changing the EDID makes the host redetect the display. See [HDMI timings and EDID presets](FINDINGS.md#hdmi-timings-and-edid-presets).
 
 ### Power control from real hardware — `ugpio`
 ~20 drivers ship: `tesmart`, `extron`, `ezcoo`, `hue`, `anelpwr`, `wol`,
